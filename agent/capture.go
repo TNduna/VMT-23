@@ -220,3 +220,4 @@ func approvalHistory(messages []llm.Message) []db.InterceptContextEntry {
 	}
 	return entries
 }
+

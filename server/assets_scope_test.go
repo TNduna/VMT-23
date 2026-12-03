@@ -17,7 +17,7 @@ func TestCompanyScopeInputsAcceptStructuredAndLegacyRules(t *testing.T) {
 	var inputs companyScopeInputs
 	if err := json.Unmarshal([]byte(`[
 		"example.com",
-		{"kind":"icp","value":"\u4eac ICP\u5907 123\u53f7"},
+		{"kind":"icp","value":"ICP-123456"},
 		{"kind":"keyword","value":"Acme Security"}
 	]`), &inputs); err != nil {
 		t.Fatal(err)
@@ -272,3 +272,4 @@ func TestCompanyScopeSystemFailureIsHTTP500(t *testing.T) {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 	}
 }
+

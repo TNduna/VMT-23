@@ -95,9 +95,9 @@ func TestTraceSequentialIdenticalCallsAndRunIsolation(t *testing.T) {
 }
 
 func TestTraceBoundsAndMissingResult(t *testing.T) {
-	ctx, trace := WithTrace(context.Background(), strings.Repeat("αβ", promptLimit), nil)
+	ctx, trace := WithTrace(context.Background(), strings.Repeat("\u4e2d\u6587", promptLimit), nil)
 	for range contextLimit + 5 {
-		trace.Append(db.InterceptContextEntry{Kind: "text", Text: strings.Repeat("€", entryLimit)})
+		trace.Append(db.InterceptContextEntry{Kind: "text", Text: strings.Repeat("\u4e2d", entryLimit)})
 	}
 	trace.Start("a", "Read", []byte(`{}`))
 	a := auditFor(WithCall(ctx, "Read", []byte(`{}`)), Decision{}, nil, "pending")
@@ -133,3 +133,4 @@ func TestTraceConcurrentDistinctCalls(t *testing.T) {
 	}
 	wg.Wait()
 }
+

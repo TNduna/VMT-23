@@ -3,11 +3,11 @@ import packageJson from "../../package.json";
 const currentYear = new Date().getFullYear();
 
 export const APP_CONFIG = {
-  name: "VMT-23",
+  name: "CAUTIOUSMEMORY",
   version: packageJson.version,
-  copyright: `© ${currentYear}, VMT-23.`,
+  copyright: `© ${currentYear}, CAUTIOUSMEMORY.`,
   meta: {
-    title: "VMT-23 — Autonomous Penetration Testing Console",
-    description: "LLM-powered autonomous penetration testing system console",
+    title: "CAUTIOUSMEMORY — Autonomous Penetration Testing Console",
+    description: "LLM-driven Autonomous Penetration Testing System Console",
   },
 };

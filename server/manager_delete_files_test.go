@@ -278,3 +278,4 @@ func assertPathExists(t *testing.T, path string) {
 		t.Fatalf("expected %s to remain: %v", path, err)
 	}
 }
+

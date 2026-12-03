@@ -1,23 +1,23 @@
 import type { NewAssetType } from "@/lib/types";
 
 const ASSET_TYPE_LABELS: Record<NewAssetType, string> = {
-  app: "Application",
+  app: "App",
   endpoint: "Endpoint",
   ip: "IP",
-  root_domain: "Root Domain",
+  root_domain: "Domain",
   service: "Service",
   subdomain: "Subdomain",
 };
 
 const TASK_ASSET_SOURCE_LABELS: Record<string, string> = {
-  agent: "Agent Discovery",
-  anchor: "Blackboard Anchor",
+  agent: "Agent discovery",
+  anchor: "Blackboard anchor",
   api: "Asset API",
-  company: "Company Scope",
-  legacy: "Legacy Link",
-  manual: "Manual Addition",
-  system: "System Link",
-  task: "Task Initialization",
+  company: "Company association",
+  legacy: "Historical association",
+  manual: "Manually added",
+  system: "System association",
+  task: "Task initialization",
 };
 
 export function taskAssetTypeLabel(type: NewAssetType): string {

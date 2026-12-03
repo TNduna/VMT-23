@@ -39,7 +39,7 @@ func TestGraphOverviewExpandsAssociatedCompanyScope(t *testing.T) {
 	domain := fmt.Sprintf("overview-scope-%d.invalid", companyID)
 	ip := fmt.Sprintf("2001:db8:%x::42", companyID%0xffff)
 	cidr := fmt.Sprintf("2001:db8:%x:1::/64", companyID%0xffff)
-	icp := fmt.Sprintf("ICP-%d", companyID)
+	icp := fmt.Sprintf("ICP %d", companyID)
 	keyword := fmt.Sprintf("Scope Company %d", companyID)
 	inputs := []db.ScopeInput{
 		{Kind: "domain", Value: domain},
@@ -435,3 +435,4 @@ func TestGetWorkerTraceStepIDsDegradeGracefully(t *testing.T) {
 		t.Fatalf("omitted_step_ids present for an in-cap request: %#v", okRes["omitted_step_ids"])
 	}
 }
+

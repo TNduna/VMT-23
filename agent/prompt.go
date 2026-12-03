@@ -12,6 +12,21 @@ import (
 // behavior is identical until a user edits a prompt in the UI.
 var PromptOverride func(agentKey string) (string, bool)
 
+// OpsecEnabled is wired by the server to the persisted global setting. Keeping
+// the block here makes it a code-owned runtime tail: database-edited prompts
+// cannot accidentally remove the operational safety guidance.
+var OpsecEnabled func() bool
+
+const opsecPromptBlock = `[OPSEC guidelines (hard constraint, second only to authorization scope and task operation constraints)]
+
+- Reuse existing traffic, browser sessions and verified evidence first; when traffic_search/traffic_get or browser tools can complete, do not repeat direct requests.
+- All target interactions must go through the platform-configured recording proxy or browser tools, ensuring requests are traceable.
+- Do not use default request headers of bare curl, urllib, requests etc. to directly access targets. Command-line requests should as much as possible reuse User-Agent, Accept, Referer, Cookie etc. request characteristics from existing target traffic; do not forge identity, device or browser fingerprint without real basis.
+- Do not bypass certificate verification via -k, --ignore-https-errors, verify=False etc.; when platform proxy CA is configured, verify normally.
+- Do not randomly rotate User-Agent, batch concurrency, fast loops, unrestricted retries, port sweeping, directory brute-forcing or large-scale scanning; immediately stop current direction when encountering rate limiting, CAPTCHA, WAF or abnormal responses.
+- OPSEC does not expand authorization scope; do not access targets, hosts, ports, paths or accounts outside authorization scope.
+- Whether requests and responses leave traces is the responsibility of platform proxy and browser; do not additionally copy full request headers, Cookie or response bodies.`
+
 // Prompt-variable structs — fields mirror each agent's catalog (docs §5a) so a
 // user template referencing a catalog variable renders; referencing anything else
 // fails template execution and falls back to the built-in default.
@@ -33,8 +48,8 @@ func nowStr() string { return time.Now().Format("2006-01-02 15:04:05 MST") }
 // Rendering always runs (def used to be pre-substituted plain text; it is now a
 // {{.Var}} template like the DB one). On any render error we fall back to the
 // default template, then to the raw default string — an agent never starts with a
-// half-rendered prompt. Callers append the code-owned tail (trafficTool / intermediate
-// artifact output specification) AFTER this, so those can't be edited away via the DB body.
+// half-rendered prompt. Callers append the code-owned tail (trafficTool / artifact
+// output spec) AFTER this, so those can't be edited away via the DB body.
 func renderSystem(agentKey, def string, vars any) string {
 	tmpl := def
 	if PromptOverride != nil {
@@ -43,11 +58,20 @@ func renderSystem(agentKey, def string, vars any) string {
 		}
 	}
 	if out, err := renderTmpl(tmpl, vars); err == nil {
+		if OpsecEnabled != nil && OpsecEnabled() {
+			return out + "\n\n" + opsecPromptBlock
+		}
 		return out
 	}
 	// DB template broke (e.g. references an out-of-catalog var) → code default.
 	if out, err := renderTmpl(def, vars); err == nil {
+		if OpsecEnabled != nil && OpsecEnabled() {
+			return out + "\n\n" + opsecPromptBlock
+		}
 		return out
+	}
+	if OpsecEnabled != nil && OpsecEnabled() {
+		return def + "\n\n" + opsecPromptBlock
 	}
 	return def
 }

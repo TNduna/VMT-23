@@ -48,13 +48,13 @@ var sevRank = map[string]int{"critical": 0, "high": 1, "medium": 2, "low": 3, ""
 // Markdown renders the report.
 func Markdown(in Input) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "# Penetration Test Report — %s\n\n", nz(in.Title, "Untitled Task"))
-	fmt.Fprintf(&b, "- **Task Goal**: %s\n", nz(in.Goal, "(Unspecified)"))
-	fmt.Fprintf(&b, "- **Generated At**: %s\n\n", in.GeneratedAt.Format("2006-01-02 15:04:05"))
+	fmt.Fprintf(&b, "# Penetration Test Report — %s\n\n", nz(in.Title, "Untitled task"))
+	fmt.Fprintf(&b, "- **Task goal**: %s\n", nz(in.Goal, "(not specified)"))
+	fmt.Fprintf(&b, "- **Generated at**: %s\n\n", in.GeneratedAt.Format("2006-01-02 15:04:05"))
 
 	// summary
 	fmt.Fprintf(&b, "## Summary\n\n")
-	fmt.Fprintf(&b, "- Confirmed Findings: **%d**\n", len(in.Findings))
+	fmt.Fprintf(&b, "- Confirmed findings: **%d**\n", len(in.Findings))
 	fmt.Fprintf(&b, "- Assets: ")
 	var types []string
 	for t := range in.AssetCounts {

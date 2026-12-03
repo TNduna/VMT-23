@@ -19,7 +19,7 @@ func (s *Server) seedFindingWorkflowTools() {
 	if value, _, _ := s.m.pg.GetSetting(hostSearchDescriptionFlag); value != "true" {
 		// Only replace the original built-in text. A user-edited description is
 		// authoritative and must survive upgrades.
-		legacy := "查询记录代理已抓取的目标流量（必须指定 host，可再按 URL 子串或正文关键词过滤）。body_contains 会在已抓取的请求/响应头与正文中做全文搜索，支持任意子串和中文（至少 3 个字符），可用来找响应里的密码、密钥、报错、内网地址等。仅返回极轻量索引(id/method/url/status/resp_len)，不含任何响应内容。默认只返回 3 条、每页最多 10 条；结果多时用 page 翻页（page=0 起）；要看某条的请求/响应原文用 traffic_get(id)。回看已访问资源、找端点先用它，避免重复 curl 同一 URL。"
+		legacy := "\u67e5\u8be2\u8bb0\u5f55\u4ee3\u7406\u5df2\u6293\u53d6\u7684\u76ee\u6807\u6d41\u91cf\uff08\u5fc5\u987b\u6307\u5b9a host\uff0c\u53ef\u518d\u6309 URL \u5b50\u4e32\u6216\u6b63\u6587\u5173\u952e\u8bcd\u8fc7\u6ee4\uff09\u3002body_contains \u4f1a\u5728\u5df2\u6293\u53d6\u7684\u8bf7\u6c42/\u54cd\u5e94\u5934\u4e0e\u6b63\u6587\u4e2d\u505a\u5168\u6587\u641c\u7d22\uff0c\u652f\u6301\u4efb\u610f\u5b50\u4e32\u548c\u4e2d\u6587\uff08\u81f3\u5c11 3 \u4e2a\u5b57\u7b26\uff09\uff0c\u53ef\u7528\u6765\u627e\u54cd\u5e94\u91cc\u7684\u5bc6\u7801\u3001\u5bc6\u94a5\u3001\u62a5\u9519\u3001\u5185\u7f51\u5730\u5740\u7b49\u3002\u4ec5\u8fd4\u56de\u6781\u8f7b\u91cf\u7d22\u5f15(id/method/url/status/resp_len)\uff0c\u4e0d\u542b\u4efb\u4f55\u54cd\u5e94\u5185\u5bb9\u3002\u9ed8\u8ba4\u53ea\u8fd4\u56de 3 \u6761\u3001\u6bcf\u9875\u6700\u591a 10 \u6761\uff1b\u7ed3\u679c\u591a\u65f6\u7528 page \u7ffb\u9875\uff08page=0 \u8d77\uff09\uff1b\u8981\u770b\u67d0\u6761\u7684\u8bf7\u6c42/\u54cd\u5e94\u539f\u6587\u7528 traffic_get(id)\u3002\u56de\u770b\u5df2\u8bbf\u95ee\u8d44\u6e90\u3001\u627e\u7aef\u70b9\u5148\u7528\u5b83\uff0c\u907f\u514d\u91cd\u590d curl \u540c\u4e00 URL\u3002"
 		if _, err := s.m.pg.Exec(`UPDATE tools SET description=$1,updated_at=now() WHERE key='traffic_search' AND system AND description=$2`, traffic.TrafficSearchDescription, legacy); err != nil {
 			// Log and leave the flag unset so the next startup retries; do not
 			// return, or a transient error here would also skip the reporter
@@ -54,7 +54,7 @@ func (s *Server) seedFindingWorkflowTools() {
 		props := objectProperty(schema, "properties")
 		if key == "report_finding" {
 			if _, exists := props["evidence_hint_id"]; !exists {
-				props["evidence_hint_id"] = map[string]any{"type": "integer", "description": "Optional: hint ID corresponding to this vulnerability in the current task; reads and binds traffic_refs saved on that hint. Omit if there is no hint."}
+				props["evidence_hint_id"] = map[string]any{"type": "integer", "description": "Optional: hint ID in this task corresponding to this finding; reads and binds traffic_refs saved on that hint; omit if none"}
 			}
 		} else {
 			if _, exists := props["traffic_refs"]; !exists {
@@ -69,7 +69,7 @@ func (s *Server) seedFindingWorkflowTools() {
 				items["type"] = "object"
 			}
 			itemProps := objectProperty(items, "properties")
-			for name, value := range map[string]any{"text": strParam("Hint content"), "asset_ids": map[string]any{"type": "array", "items": map[string]any{"type": "integer"}}, "traffic_refs": agent.HintTrafficSchema()} {
+			for name, value := range map[string]any{"text": strParam("Hint text"), "asset_ids": map[string]any{"type": "array", "items": map[string]any{"type": "integer"}}, "traffic_refs": agent.HintTrafficSchema()} {
 				if _, exists := itemProps[name]; !exists {
 					itemProps[name] = value
 				}
@@ -116,38 +116,43 @@ func objectProperty(parent map[string]any, key string) map[string]any {
 }
 
 func (s *Server) agentFindingTrafficAccess(ctx context.Context, id int64, write bool) error {
+	if write {
+		if err := s.checkCaseReviewScope(ctx, "bind_finding_traffic", findingCaseRequest{}); err != nil {
+			return err
+		}
+	}
 	if id <= 0 {
-		return errors.New("finding_id must be an independent finding record ID, not an exploration node ID")
+		return errors.New("finding_id must be an independent vulnerability record ID, not an exploration node ID")
 	}
 	f, err := s.m.pg.GetFinding(id)
 	if err != nil {
 		return err
 	}
 	if f == nil {
-		return fmt.Errorf("%w: finding_id=%d. Evidence tools use the independent finding record ID; read finding_id from list_task_findings / get_task_node_detail instead of passing id / finding_node_id", db.ErrFindingNotFound, id)
+		return fmt.Errorf("%w: finding_id=%d. Evidence tools use independent vulnerability record ID; read from the finding_id field of list_task_findings / get_task_node_detail; do not pass id / finding_node_id", db.ErrFindingNotFound, id)
 	}
 	if ri := agent.RunInfoFrom(ctx); ri.TaskID > 0 {
 		task := s.m.ResolveTask(strconv.FormatInt(ri.TaskID, 10))
 		if task == nil {
-			return errors.New("Task does not exist")
+			return errors.New("Task not found")
 		}
 		_, inherited, allowed := findingProvenanceInTask(task, f.TaskID)
 		if !allowed {
-			return errors.New("Current task is not allowed to read this finding")
+			return errors.New("Current task cannot read this vulnerability")
 		}
 		if write && inherited {
-			return errors.New("Traffic evidence for an inherited finding is read-only; please modify it in the source task")
+			return errors.New("Inherited vulnerability traffic evidence is read-only, please modify in the source task")
 		}
 	}
 	return nil
 }
 
 func (s *Server) toolBindFindingTraffic() actool.CoreTool {
-	return wrTool("bind_finding_traffic", "Bind verified real HTTP traffic to a recorded vulnerability. finding_id uses the independent finding record ID; do not pass the exploration node ID. References in the same batch either all succeed or all fail; duplicate references do not overwrite existing notes. Binding new traffic marks an existing report as needing update; do not re-probe or create duplicate findings just to attach packets.",
-		objSchema(map[string]any{"finding_id": strParam("Independent finding record ID, read from the finding_id field of list_task_findings / get_task_node_detail"), "traffic_refs": agent.HintTrafficSchema()}, "finding_id", "traffic_refs"),
+	return wrTool("bind_finding_traffic", "Bind verified real HTTP traffic to a registered vulnerability. finding_id uses the independent vulnerability record ID; do not pass an exploration node ID. References in a batch succeed or fail atomically, and duplicate references do not overwrite existing notes. Binding marks existing reports as stale; do not re-probe just to capture packets or create duplicate findings.",
+		objSchema(map[string]any{"finding_id": strParam("Independent vulnerability record ID, read from the finding_id field of list_task_findings / get_task_node_detail"), "traffic_refs": agent.HintTrafficSchema()}, "finding_id", "traffic_refs"),
 		func(ctx context.Context, raw json.RawMessage) (actool.Result, error) {
 			if !s.m.pg.GetBool(settingAgentTrafficBinding, false) {
-				return actool.Errorf("Agent auto-binding of traffic is disabled; please enable it in System Settings or bind manually in the UI."), nil
+				return actool.Errorf("Automatic traffic binding is disabled; enable it in system settings or bind traffic manually in the UI."), nil
 			}
 			var args struct {
 				FindingID json.RawMessage `json:"finding_id"`
@@ -161,7 +166,7 @@ func (s *Server) toolBindFindingTraffic() actool.CoreTool {
 				return actool.Errorf(err.Error()), nil
 			}
 			if len(args.Refs) == 0 {
-				return actool.Errorf("Binding requires at least one verified traffic_refs entry; do not call this tool if there is no traffic"), nil
+				return actool.Errorf("At least one verified traffic_refs entry is required; if there is no traffic, this tool does not need to be called."), nil
 			}
 			list, err := s.evidenceStore().Bind(ctx, id, args.Refs)
 			if err != nil {
@@ -170,3 +175,4 @@ func (s *Server) toolBindFindingTraffic() actool.CoreTool {
 			return jsonResult(trafficSummary(list))
 		})
 }
+

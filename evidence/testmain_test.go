@@ -11,13 +11,13 @@ import (
 // Initialize an explicitly configured fresh database before taking the same
 // suite lock as db, agent and server. Hold it on one pinned connection.
 func TestMain(m *testing.M) {
-	if (func() string { if v := os.Getenv("VMT23_PG_DSN"); v != "" { return v }; return os.Getenv("ARTEX_PG_DSN") })() == "" {
+	if os.Getenv("VMT23_PG_DSN") == "" {
 		os.Exit(m.Run())
 	}
 	os.Exit(runEvidenceSuite(m))
 }
 func runEvidenceSuite(m *testing.M) int {
-	pg, err := db.Open((func() string { if v := os.Getenv("VMT23_PG_DSN"); v != "" { return v }; return os.Getenv("ARTEX_PG_DSN") })())
+	pg, err := db.Open(os.Getenv("VMT23_PG_DSN"))
 	if err != nil {
 		panic(err)
 	}
@@ -33,3 +33,4 @@ func runEvidenceSuite(m *testing.M) int {
 	defer conn.ExecContext(context.Background(), `SELECT pg_advisory_unlock(7337741002)`)
 	return m.Run()
 }
+

@@ -39,8 +39,9 @@ const POLL_MS = 8000;
 
 type KindMeta = { label: string; icon: LucideIcon; dot: string; chip: string };
 
-// Display metadata specific to the broadcast board. Intentionally separate from the exploration graph: the graph is a topological view (node cards, edge colors),
-// whereas the broadcast board is a chronological stream (timeline rows) with different information density and color needs.
+// Broadcast board's own display metadata. Deliberately not reusing the exploration graph's:
+// graph is topology view (node cards, edge colors), broadcast is stream view (timeline rows),
+// info density and color needs differ, each evolves independently.
 const KIND_META: Record<string, KindMeta> = {
   begin: {
     label: "Origin",
@@ -49,7 +50,7 @@ const KIND_META: Record<string, KindMeta> = {
     chip: "bg-slate-500/15 text-slate-600 dark:text-slate-300",
   },
   task: {
-    label: "Root Task",
+    label: "Root task",
     icon: FlagIcon,
     dot: "bg-slate-500",
     chip: "bg-slate-500/15 text-slate-600 dark:text-slate-300",
@@ -85,26 +86,26 @@ const KIND_META: Record<string, KindMeta> = {
     chip: "bg-violet-500/15 text-violet-600 dark:text-violet-400",
   },
   digest: {
-    label: "Compaction",
+    label: "Digest",
     icon: LayersIcon,
     dot: "bg-teal-500",
     chip: "bg-teal-500/15 text-teal-600 dark:text-teal-400",
   },
 };
 
-// Filterable kinds. Origin (fact/state=origin) is not listed separately; it filters together with "Fact".
+// Filterable types. Origin (fact/state=origin) is not listed separately; it is filtered along with "Fact".
 const FILTER_KINDS: ExploreKind[] = ["goal", "intent", "fact", "finding", "hint", "digest"];
 
 const REL_LABEL: Record<string, string> = {
   spawns: "Spawns",
-  derived_from: "Derived From",
+  derived_from: "Intent chain",
   yields: "Yields",
   proves: "Proves",
   covers: "Covers",
 };
 
-// Status semantics for goal / intent are provided by the global status table (StatusBadge); statuses for other kinds only
-// appear in the graph and broadcast board, so they are defined here.
+// goal/intent state semantics come from the global status table (StatusBadge); remaining types
+// only appear in graph and broadcast, so we add a set here.
 const STATE_META: Record<string, Record<string, { label: string; tone: Tone }>> = {
   fact: {
     origin: { label: "Origin", tone: "slate" },
@@ -113,11 +114,11 @@ const STATE_META: Record<string, Record<string, { label: string; tone: Tone }>> 
   },
   finding: {
     confirmed: { label: "Confirmed", tone: "red" },
-    dismissed: { label: "Dismissed", tone: "slate" },
+    dismissed: { label: "Excluded", tone: "slate" },
   },
   hint: {
-    active: { label: "Pending", tone: "violet" },
-    consumed: { label: "Consumed", tone: "slate" },
+    active: { label: "Pending adoption", tone: "violet" },
+    consumed: { label: "Adopted", tone: "slate" },
   },
   digest: {
     active: { label: "Active", tone: "green" },
@@ -125,7 +126,7 @@ const STATE_META: Record<string, Record<string, { label: string; tone: Tone }>> 
   },
 };
 
-// The task root is a fact with state=origin, displayed as "Origin" in the broadcast stream.
+// Task root is state=origin fact, read as "Origin" in broadcast.
 function viewKind(n: TaskNode): string {
   return n.type === "fact" && n.state === "origin" ? "begin" : n.type;
 }
@@ -152,14 +153,14 @@ function summaryOf(n: TaskNode): string {
         if (typeof v === "string" && v.trim()) return v;
       }
     } catch {
-      return raw; // Non-JSON payload: display as-is
+      return raw; // non-JSON payload: broadcast as-is
     }
   }
   return raw;
 }
 
 function prettyPayload(raw?: string): string {
-  if (!raw?.trim()) return "(No payload)";
+  if (!raw?.trim()) return "(no payload)";
   try {
     return JSON.stringify(JSON.parse(raw), null, 2);
   } catch {
@@ -170,10 +171,10 @@ function prettyPayload(raw?: string): string {
 function relTime(ts: number, now: number): string {
   if (!now || !ts) return "";
   const sec = Math.max(0, (now - ts) / 1000);
-  if (sec < 60) return "just now";
-  if (sec < 3600) return `${Math.floor(sec / 60)}m ago`;
-  if (sec < 86400) return `${Math.floor(sec / 3600)}h ago`;
-  return `${Math.floor(sec / 86400)}d ago`;
+  if (sec < 60) return "Just now";
+  if (sec < 3600) return `${Math.floor(sec / 60)} minutes ago`;
+  if (sec < 86400) return `${Math.floor(sec / 3600)} hours ago`;
+  return `${Math.floor(sec / 86400)} days ago`;
 }
 
 const dayFmt = new Intl.DateTimeFormat("en-US", { month: "long", day: "numeric", weekday: "short" });
@@ -209,16 +210,17 @@ function KindChip({ kind }: { kind: string }) {
   );
 }
 
-// Assets anchored to the node: kind label + identifying text. Delivered with the broadcast page (node id -> assets)
-// and shown directly when expanded without extra requests.
+// Assets anchored to the node: type label + identifiable text. Data is shipped with the
+// broadcast page (node id → asset), shown on expand with no extra request.
 function AssetList({ assets, dense = false }: { assets: FindingAsset[]; dense?: boolean }) {
   if (assets.length === 0) return null;
   return (
     <div>
-      <div className="mb-1.5 text-xs font-medium text-muted-foreground">Affected Assets · {assets.length}</div>
+      <div className="mb-1.5 text-xs font-medium text-muted-foreground">Involved assets · {assets.length}</div>
       <ul className="flex flex-wrap gap-1.5">
         {assets.map((a) => {
-          // At runtime `a.type` may not be covered by the label map; fall back to the raw string. Cast so the fallback is not flagged as redundant.
+          // At runtime a.type may be a type not covered by the label table; fall back to
+          // the raw string. The extra indirection keeps the fallback from being flagged as redundant.
           const typeLabel =
             (taskAssetTypeLabel as (t: NewAssetType) => string | undefined)(a.type as NewAssetType) || a.type;
           return (
@@ -240,8 +242,9 @@ function AssetList({ assets, dense = false }: { assets: FindingAsset[]; dense?: 
   );
 }
 
-// Node hover card for upstream/downstream items: kind/status/origin/time + summary + payload snippet + affected assets.
-// Uses `refs` already fetched with this page without extra requests — the broadcast endpoint returns full neighbor nodes.
+// Hover card for upstream/downstream entries: type/state/source/time + summary + payload
+// fragment + involved assets. Data comes from refs already fetched on this page, no extra
+// request — the broadcast interface already brings back the full neighbor nodes.
 function RelatedNodeCard({ node, assets }: { node: TaskNode; assets: FindingAsset[] }) {
   const kind = viewKind(node);
   const meta = KIND_META[kind] ?? KIND_META.fact;
@@ -262,7 +265,7 @@ function RelatedNodeCard({ node, assets }: { node: TaskNode; assets: FindingAsse
         <span>Source {node.origin || "system"}</span>
         <span>{Number.isNaN(ts) ? node.ts : new Date(ts).toLocaleString("en-US")}</span>
       </div>
-      <p className="line-clamp-4 text-xs break-words">{summary || "(No summary)"}</p>
+      <p className="line-clamp-4 text-xs break-words">{summary || "(no summary)"}</p>
       <AssetList assets={assets} dense />
       <pre className="max-h-40 overflow-auto rounded border bg-muted/40 p-2 font-mono text-[11px] whitespace-pre-wrap">
         {prettyPayload(node.payload)}
@@ -271,7 +274,8 @@ function RelatedNodeCard({ node, assets }: { node: TaskNode; assets: FindingAsse
   );
 }
 
-// Upstream and downstream of a broadcast entry: upstream = edges pointing to this node, downstream = edges pointing out from this node.
+// Upstream/downstream involved in a broadcast: upstream = edges pointing to this node,
+// downstream = edges this node points to.
 function RelatedList({
   title,
   rows,
@@ -353,7 +357,7 @@ function BroadcastRow({
         <div className="text-[11px] opacity-70">{relTime(ts, now)}</div>
       </div>
 
-      {/* Timeline: vertical line + kind dot */}
+      {/* Timeline: vertical line + type dot */}
       <div className="relative flex justify-center">
         <span className="absolute inset-y-0 w-px bg-border" />
         <span
@@ -384,11 +388,11 @@ function BroadcastRow({
               {node.priority > 0 && (kind === "goal" || kind === "intent") && (
                 <span className="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">P{node.priority}</span>
               )}
-              {fresh && (
-                <span className="rounded bg-primary px-1.5 py-0.5 text-[10px] font-semibold text-primary-foreground">
-                  New
-                </span>
-              )}
+                  {fresh && (
+                    <span className="rounded bg-primary px-1.5 py-0.5 text-[10px] font-semibold text-primary-foreground">
+                      New
+                    </span>
+                  )}
               <span className="ml-auto shrink-0 text-xs text-muted-foreground">{node.origin || "system"}</span>
             </div>
             <p className={cn("mt-1 text-sm", !open && "line-clamp-2")}>{summary || `Node #${node.id}`}</p>
@@ -407,15 +411,15 @@ function BroadcastRow({
             </div>
             {node.state === "deleted" && node.delete_reason && (
               <div className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs">
-                <span className="font-medium text-destructive">Deletion Reason</span>
+                <span className="font-medium text-destructive">Deletion reason</span>
                 <span className="ml-2 break-words text-muted-foreground">{node.delete_reason}</span>
               </div>
             )}
             <AssetList assets={assets[node.id] ?? []} />
             {(upstream.length > 0 || downstream.length > 0) && (
               <div className="flex flex-col gap-3 sm:flex-row">
-                <RelatedList title="Upstream · Derived From" rows={upstream} refs={refs} assets={assets} />
-                <RelatedList title="Downstream · Produced" rows={downstream} refs={refs} assets={assets} />
+                <RelatedList title="Upstream · From this" rows={upstream} refs={refs} assets={assets} />
+                <RelatedList title="Downstream · From this" rows={downstream} refs={refs} assets={assets} />
               </div>
             )}
             <div>
@@ -453,8 +457,8 @@ export function BroadcastTab({ taskId }: { taskId: string }) {
   const seenRef = React.useRef<Set<string>>(new Set());
   const baselineRef = React.useRef<number | null>(null);
   const streamRef = React.useRef("");
-  // Only "Page 1 with newest first" is the live view; on other pages/orders, polling only updates the unread count
-  // without mutating the list so content does not shift while paging or inspecting.
+  // Only page 1 in "latest first" order is the true live position; other positions poll only
+  // to update unread counts, leaving the list still so paging/expanding doesn't shift content.
   const atLive = page === 1 && order === "desc";
 
   React.useEffect(() => {
@@ -463,7 +467,7 @@ export function BroadcastTab({ taskId }: { taskId: string }) {
     return () => clearInterval(t);
   }, []);
 
-  // Input debounce: wait 300ms after typing stops before querying and resetting to page 1.
+  // Input debounce: query after typing stops for 300ms, then return to first page.
   React.useEffect(() => {
     const t = setTimeout(() => {
       setQuery(queryInput);
@@ -474,9 +478,10 @@ export function BroadcastTab({ taskId }: { taskId: string }) {
 
   React.useEffect(() => {
     let alive = true;
-    let rendered = false; // Whether this query has rendered content at least once
-    // Changing task/filter/sort switches the broadcast stream: clear "New" badges and unread baseline. Paging does not count as switching streams,
-    // otherwise returning to the latest page would lose the unread count.
+    let rendered = false; // whether this query has already rendered its content
+    // Switching task/filter/sort = switching to a different broadcast stream: clear "New"
+    // markers and unread baseline. Paging is not a stream switch,
+    // otherwise returning to latest would have no unread count to tally.
     const stream = `${taskId}|${kinds.join(",")}|${query}|${order}`;
     if (streamRef.current !== stream) {
       streamRef.current = stream;
@@ -489,7 +494,8 @@ export function BroadcastTab({ taskId }: { taskId: string }) {
         .explorationNodes(taskId, { page, size, kinds, q: query, order })
         .then((r) => {
           if (!alive) return;
-          // Refresh every poll on the live view; elsewhere, render only the first load and update unread counts on subsequent polls.
+          // Live position refreshes every round; other positions render only once, then polls
+          // only update unread counts.
           if (atLive || !rendered) {
             rendered = true;
             setItems(r.items);
@@ -511,7 +517,7 @@ export function BroadcastTab({ taskId }: { taskId: string }) {
           setLoaded(true);
         })
         .catch(() => {
-          // Polling is best-effort: keep the last successful broadcast snapshot and retry on the next tick.
+          // Polling is best-effort: keep the last successful broadcast content, next round auto-retries.
         });
     void load();
     if (!live) {
@@ -537,8 +543,9 @@ export function BroadcastTab({ taskId }: { taskId: string }) {
     setPending(0);
   };
 
-  // Server `refs` only include neighbors not on the current page; same-page node references fall back to `items`
-  // so adjacent broadcast entries referencing each other do not degrade into bare "Node #id" labels.
+  // Server refs only fill "neighbors not on this page"; references between same-page nodes
+  // fall back to items themselves, otherwise adjacent broadcasts referencing each other would
+  // degrade to bare "Node #id".
   const nodeIndex = React.useMemo(() => {
     const idx: Record<string, TaskNode> = { ...refs };
     for (const n of items) idx[n.id] = n;
@@ -549,16 +556,16 @@ export function BroadcastTab({ taskId }: { taskId: string }) {
   const start = total === 0 ? 0 : (page - 1) * size + 1;
   const end = (page - 1) * size + items.length;
 
-  // Clamp out-of-range page numbers when task or filter changes reduce the total count.
+  // When task/filter changes reduce item count, pull out-of-range page numbers back.
   React.useEffect(() => {
     if (page > pageCount) setPage(pageCount);
   }, [page, pageCount]);
 
-  // Group by day: insert date dividers in the broadcast stream so users can tell which day events occurred when paging through long tasks.
+  // Group by day: broadcast stream breaks by date, so long tasks can still tell "which day is this" when paging.
   const groups: Array<{ day: string; rows: TaskNode[] }> = [];
   for (const node of items) {
     const ts = Date.parse(node.ts);
-    const day = Number.isNaN(ts) ? "Unknown Date" : dayFmt.format(ts);
+    const day = Number.isNaN(ts) ? "Unknown date" : dayFmt.format(ts);
     const last = groups[groups.length - 1];
     if (last && last.day === day) last.rows.push(node);
     else groups.push({ day, rows: [node] });
@@ -573,9 +580,9 @@ export function BroadcastTab({ taskId }: { taskId: string }) {
           <Input
             value={queryInput}
             onChange={(e) => setQueryInput(e.target.value)}
-            placeholder="Search content / source / node ID"
+            placeholder="Search content / source / node id"
             className="h-8 pl-8"
-            aria-label="Search broadcasts"
+            aria-label="Search broadcast"
           />
         </div>
         <div className="flex flex-wrap items-center gap-1">
@@ -620,10 +627,10 @@ export function BroadcastTab({ taskId }: { taskId: string }) {
               setOrder((o) => (o === "desc" ? "asc" : "desc"));
               setPage(1);
             }}
-            aria-label={order === "desc" ? "Currently newest first, click to sort oldest first" : "Currently oldest first, click to sort newest first"}
+            aria-label={order === "desc" ? "Latest first now, click to switch to earliest first" : "Earliest first now, click to switch to latest first"}
           >
             {order === "desc" ? <ArrowDownIcon /> : <ArrowUpIcon />}
-            {order === "desc" ? "Newest First" : "Oldest First"}
+            {order === "desc" ? "Latest first" : "Earliest first"}
           </Button>
           <Button
             variant={live ? "outline" : "secondary"}
@@ -638,7 +645,7 @@ export function BroadcastTab({ taskId }: { taskId: string }) {
         </div>
       </div>
 
-      {/* Unread banner when away from live view */}
+      {/* Unread hint when away from live position */}
       {!atLive && pending > 0 && (
         <button
           type="button"
@@ -646,7 +653,7 @@ export function BroadcastTab({ taskId }: { taskId: string }) {
           className="flex w-full items-center justify-center gap-1.5 border-b bg-primary/10 py-1.5 text-xs font-medium text-primary hover:bg-primary/15"
         >
           <ArrowUpToLineIcon className="size-3.5" />
-          {pending > 99 ? "99+" : pending} new broadcast(s) · Jump to latest
+          {pending > 99 ? "99+" : pending} new broadcasts · Back to latest
         </button>
       )}
 
@@ -659,7 +666,7 @@ export function BroadcastTab({ taskId }: { taskId: string }) {
           </div>
         ) : items.length === 0 ? (
           <p className="py-10 text-center text-sm text-muted-foreground">
-            {query || kinds.length > 0 ? "No broadcasts match the current filters." : "This task has not produced any exploration nodes yet."}
+            {query || kinds.length > 0 ? "No broadcasts match the criteria." : "This task has not yet produced exploration nodes."}
           </p>
         ) : (
           groups.map((group) => (

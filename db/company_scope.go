@@ -117,7 +117,7 @@ func ParseScopeInput(input ScopeInput) (ParsedScope, error) {
 		}
 		return ParsedScope{Kind: kind, Value: value, Raw: raw}, nil
 	default:
-		return ParsedScope{Kind: kind, Raw: raw}, fmt.Errorf("unsupported scope kind: %s", kind)
+		return ParsedScope{Kind: kind, Raw: raw}, fmt.Errorf("unsupported scope type: %s", kind)
 	}
 }
 
@@ -152,13 +152,11 @@ func ParseAutoScopeLine(line string) (ParsedScope, error) {
 	if looksLikeDomain {
 		return ParseScopeLine(raw)
 	}
-	// An ICP filing number itself does not contain dots (e.g. Jing-ICP-Bei-12345678-1).
-	// Text containing dots usually mixes in a domain or version number; storing it as
-	// ICP would create a dead rule that never matches any asset because ICP attribution
-	// uses exact equality (see kind='icp' attribution query in companies.go), so such
-	// text is classified as a keyword instead.
+	// ICP filing numbers themselves contain no periods (for example, regional ICP filing IDs). Text with periods likely includes a domain or version number,
+	// and storing it as an ICP would create a dead rule that never matches an asset. ICP ownership uses exact
+	// equality (see the kind='icp' ownership query in companies.go), so this kind of text is classified as a keyword.
 	lower := strings.ToLower(raw)
-	if !strings.ContainsAny(raw, ".．。") &&
+	if !strings.ContainsAny(raw, ".\uff0e\u3002") &&
 		(strings.Contains(lower, "icp") || strings.Contains(raw, "\u5907\u6848")) {
 		return ParseScopeInput(ScopeInput{Kind: "icp", Value: raw})
 	}
@@ -168,7 +166,7 @@ func ParseAutoScopeLine(line string) (ParsedScope, error) {
 func scopeHostname(raw string) (string, error) {
 	candidate := strings.TrimSpace(raw)
 	if candidate == "" {
-		return "", fmt.Errorf("empty hostname")
+		return "", fmt.Errorf("hostname is empty")
 	}
 	if strings.HasPrefix(candidate, "//") {
 		candidate = "http:" + candidate
@@ -184,7 +182,7 @@ func scopeHostname(raw string) (string, error) {
 	}
 	host := strings.TrimSuffix(strings.TrimSpace(parsed.Hostname()), ".")
 	if host == "" {
-		return "", fmt.Errorf("empty hostname")
+		return "", fmt.Errorf("hostname is empty")
 	}
 	if ip := net.ParseIP(host); ip != nil {
 		return ip.String(), nil
@@ -195,11 +193,11 @@ func scopeHostname(raw string) (string, error) {
 	}
 	host = strings.ToLower(host)
 	if len(host) > 253 {
-		return "", fmt.Errorf("domain exceeds 253 characters")
+		return "", fmt.Errorf("domain name exceeds 253 characters")
 	}
 	labels := strings.Split(host, ".")
 	if len(labels) < 2 {
-		return "", fmt.Errorf("domain requires at least two labels")
+		return "", fmt.Errorf("domain name must contain at least two labels")
 	}
 	for _, label := range labels {
 		if label == "" || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
@@ -207,7 +205,7 @@ func scopeHostname(raw string) (string, error) {
 		}
 		for _, r := range label {
 			if !((r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '-') {
-				return "", fmt.Errorf("domain contains invalid character")
+				return "", fmt.Errorf("domain name contains invalid characters")
 			}
 		}
 	}
@@ -227,10 +225,10 @@ func ParseScopeLine(line string) (ParsedScope, error) {
 	if _, ipnet, err := net.ParseCIDR(raw); err == nil {
 		ones, bits := ipnet.Mask.Size()
 		if bits == 32 && ones < 16 {
-			return r, fmt.Errorf("network range too broad (IPv4 requires >= /16): %s", raw)
+			return r, fmt.Errorf("network is too broad (IPv4 must be /16 or narrower): %s", raw)
 		}
 		if bits == 128 && ones < 32 {
-			return r, fmt.Errorf("network range too broad (IPv6 requires >= /32): %s", raw)
+			return r, fmt.Errorf("network is too broad (IPv6 must be /32 or narrower): %s", raw)
 		}
 		r.Kind, r.Net = "cidr", ipnet.String()
 		return r, nil
@@ -247,7 +245,7 @@ func ParseScopeLine(line string) (ParsedScope, error) {
 	}
 	host, err := scopeHostname(raw)
 	if err != nil {
-		return r, fmt.Errorf("unrecognized domain/IP/CIDR: %s", raw)
+		return r, fmt.Errorf("not a valid domain, IP, or CIDR: %s", raw)
 	}
 	if ip := net.ParseIP(host); ip != nil {
 		r.Kind = "ip"
@@ -262,12 +260,12 @@ func ParseScopeLine(line string) (ParsedScope, error) {
 		return r, fmt.Errorf("invalid IP: %s", raw)
 	}
 	if strings.Contains(raw, "-") && strings.Count(raw, ".") >= 6 {
-		return r, fmt.Errorf("use CIDR notation for IP ranges (e.g. 1.2.3.0/24): %s", raw)
+		return r, fmt.Errorf("represent IP ranges in CIDR notation (for example, 1.2.3.0/24): %s", raw)
 	}
 	// Domain (registrable). Reject bare TLDs / public suffixes.
 	d := DomainKey(host)
 	if suf, icann := publicsuffix.PublicSuffix(d); icann && suf == d {
-		return r, fmt.Errorf("cannot use bare TLD as scope: %s", raw)
+		return r, fmt.Errorf("a bare TLD cannot be used as a scope: %s", raw)
 	}
 	r.Kind, r.Domain = "domain", d
 	return r, nil

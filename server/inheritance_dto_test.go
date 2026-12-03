@@ -115,3 +115,4 @@ func TestFindingProvenanceInTask(t *testing.T) {
 		t.Fatal("detached finding must not be readable through task context")
 	}
 }
+

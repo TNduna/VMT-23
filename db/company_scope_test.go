@@ -60,8 +60,8 @@ func TestParseAutoScopeLine(t *testing.T) {
 		{name: "icp chinese", input: "\u6caa\u7f51\u5907\u6848 9988", kind: "icp", normalized: "\u6caa\u7f51\u5907\u68489988"},
 		{name: "icp domain", input: "icp.example.com", kind: "domain", normalized: "icp.example.com"},
 		{name: "icp url query", input: "https://example.com/path?icp=1", kind: "domain", normalized: "example.com"},
-		// Filing numbers do not contain dots: descriptive text mixed with domains/version numbers
-		// is classified as a keyword, otherwise it would be stored as a dead ICP rule that never matches.
+		// Filing numbers contain no periods: descriptive text containing domains or version numbers is classified as a keyword,
+		// otherwise it would be stored as a dead ICP rule that can never match.
 		{name: "icp with domain text", input: "\u5907\u6848 www.example.com", kind: "keyword", normalized: "\u5907\u6848 www.example.com"},
 		{name: "icp with version text", input: "\u67d0\u516c\u53f8 ICP v1.0", kind: "keyword", normalized: "\u67d0\u516c\u53f8 icp v1.0"},
 		{name: "icp fullwidth dot", input: "\u5907\u6848 \u4f8b\uff0ecom", kind: "keyword", normalized: "\u5907\u6848 \u4f8b\uff0ecom"},
@@ -233,15 +233,13 @@ func TestCompanyICPAttribution(t *testing.T) {
 	if err != nil {
 		t.Skipf("postgres unavailable (%v) — skipping", err)
 	}
-	// Closing the connection must use t.Cleanup and be **registered before data cleanup**:
-	// t.Cleanup runs LIFO, so registering close first means it runs last, allowing the
-	// data cleanup below to still reach the database.
-	// Previously this was `defer d.Close()`: defer runs first when the function returns,
-	// and t.Cleanup runs after that, causing all cleanup statements to hit a **closed connection**
-	// with errors discarded via `_, _ =`, leaving assets and companies permanently in the DB.
-	// Leftover rows don't fail immediately, but this test uses `MAX(companies.id)+1` as a fake
-	// TaskID to tag assets (see suffix below); once that number collides with a real task ID
-	// in another test, assertions expecting "exactly N assets" fail mysteriously and are very hard to debug.
+	// Closing the DB connection must use t.Cleanup and be registered BEFORE data cleanup:
+	// t.Cleanup runs LIFO, so registering close first guarantees close runs last while cleanup
+	// still has an open connection. Previously this used `defer d.Close()`, which ran before
+	// t.Cleanup, causing cleanup statements to fail silently on a closed connection and leave
+	// assets/companies behind in the database. Because this test uses `MAX(companies.id)+1` as
+	// a synthetic TaskID (see suffix below), leaked rows could collide with another test's task ID
+	// and cause hard-to-diagnose failures on exact asset-count assertions.
 	t.Cleanup(func() { d.Close() })
 
 	var suffix int64
@@ -255,12 +253,12 @@ func TestCompanyICPAttribution(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		// Do not swallow errors: cleanup failure pollutes subsequent tests and must surface in this run.
+		// Do not swallow errors: cleanup failures pollute subsequent tests and must surface immediately.
 		if _, err := d.Exec(`DELETE FROM assets WHERE task_ids @> ARRAY[$1]::bigint[]`, suffix); err != nil {
-			t.Errorf("failed to clean up test assets: %v", err)
+			t.Errorf("cleanup test assets failed: %v", err)
 		}
 		if _, err := d.Exec(`DELETE FROM companies WHERE id=$1`, companyID); err != nil {
-			t.Errorf("failed to clean up test company: %v", err)
+			t.Errorf("cleanup test company failed: %v", err)
 		}
 	})
 

@@ -3,6 +3,7 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { ArrowUpIcon, MessageCircleQuestionIcon, SquareIcon, Trash2Icon, XIcon } from "lucide-react";
+import { useTranslation } from "react-i18next";
 
 import { Markdown } from "@/components/markdown";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -30,11 +31,11 @@ import { cn } from "@/lib/utils";
 type ComposerLayout = "inline" | "stacked";
 
 const preparationLabels = {
-  preparing: "Preparing context...",
-  summarizing_history: "Summarizing earlier side questions...",
-  compressing_snapshot: "Compressing side context snapshot...",
-  retrying: "Context limit exceeded, compacting and retrying...",
-  answering: "Answering...",
+  preparing: "Preparing context…",
+  summarizing_history: "Organizing early side Q&A…",
+  compressing_snapshot: "Compressing side context copy…",
+  retrying: "Model context exceeded, reducing and retrying…",
+  answering: "Answering…",
 };
 
 export function SideQuestionButton({ side }: { side: SideQuestions }) {
@@ -51,27 +52,39 @@ function SidePanel({
   side,
   label,
   composerLayout,
+  noSnapshotHint,
+  emptyDescription,
+  placeholder,
 }: {
   side: SideQuestions;
   label: string;
   composerLayout: ComposerLayout;
+  noSnapshotHint?: string;
+  emptyDescription?: string;
+  placeholder?: string;
 }) {
+  const { t } = useTranslation();
   const inlineComposer = composerLayout === "inline";
   const [confirm, setConfirm] = useState(false);
   const viewport = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
   const tail = side.items.at(-1);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: New cumulative text scrolls only readers who remain at the bottom.
   useEffect(() => {
     if (pinned.current && viewport.current) viewport.current.scrollTop = viewport.current.scrollHeight;
   }, [tail?.answer, tail?.id]);
-  const status = { running: "Answering", completed: "Completed", failed: "Failed", cancelled: "Stopped", interrupted: "Interrupted" };
+  const status = {
+    running: "Answering",
+    completed: "Completed",
+    failed: "Failed",
+    cancelled: "Stopped",
+    interrupted: "Interrupted",
+  };
   return (
-    <section className="flex h-full min-h-0 flex-col bg-background" aria-label="Side question panel">
+    <section className="flex h-full min-h-0 flex-col bg-background" aria-label={t("side_question.panel_label")}>
       <div className="flex items-center gap-2 border-b p-3">
         <div className="min-w-0 flex-1">
           <p className="font-medium">
-            Side Question <span className="text-muted-foreground">/btw</span>
+            {t("side_question.title")} <span className="text-muted-foreground">/btw</span>
           </p>
           <p className="truncate text-muted-foreground text-xs">{label}</p>
         </div>
@@ -80,11 +93,16 @@ function SidePanel({
           size="icon-sm"
           onClick={() => setConfirm(true)}
           disabled={!side.items.length || side.busy}
-          aria-label="Clear side question history"
+          aria-label={t("side_question.clear_history")}
         >
           <Trash2Icon />
         </Button>
-        <Button variant="ghost" size="icon-sm" onClick={() => side.setOpen(false)} aria-label="Close side panel">
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          onClick={() => side.setOpen(false)}
+          aria-label={t("side_question.close_panel")}
+        >
           <XIcon />
         </Button>
       </div>
@@ -92,10 +110,10 @@ function SidePanel({
         {side.snapshot ? (
           <>
             <p>{side.snapshot.model.model}</p>
-            <p>Context updated at {new Date(side.snapshot.captured_at).toLocaleString()}</p>
+            <p>{t("side_question.context_updated", { date: new Date(side.snapshot.captured_at).toLocaleString() })}</p>
           </>
         ) : (
-          "Available after the main Agent runs for the first time"
+          noSnapshotHint ?? t("side_question.waiting_for_agent")
         )}
       </div>
       <div
@@ -108,15 +126,15 @@ function SidePanel({
       >
         {side.nextCursor > 0 && (
           <Button variant="ghost" size="sm" onClick={() => void side.load(side.nextCursor)}>
-            Load earlier side questions
+            {t("side_question.load_earlier")}
           </Button>
         )}
         {side.loading && <Skeleton className="h-16 w-full" />}
         {!side.loading && side.items.length === 0 && (
           <Empty>
             <EmptyHeader>
-              <EmptyTitle>Ask a side question anytime</EmptyTitle>
-              <EmptyDescription>Answered from the current Agent context while the main task continues running.</EmptyDescription>
+              <EmptyTitle>{t("side_question.ask_anything")}</EmptyTitle>
+              <EmptyDescription>{emptyDescription ?? t("side_question.ask_desc")}</EmptyDescription>
             </EmptyHeader>
           </Empty>
         )}
@@ -128,14 +146,14 @@ function SidePanel({
                 <Badge variant="secondary">{status[item.status]}</Badge>
                 <span className="truncate">{item.model.model}</span>
                 <time dateTime={item.snapshot_at} title={new Date(item.snapshot_at).toLocaleString()}>
-                  Context {new Date(item.snapshot_at).toLocaleTimeString()}
+                  {t("side_question.context_at", { time: new Date(item.snapshot_at).toLocaleTimeString() })}
                 </time>
               </div>
               {item.context?.estimated_input_tokens != null && (
                 <p className="text-muted-foreground text-xs">
-                  Last {item.context.recent_exchanges} Q&A exchange(s)
-                  {item.context.history_summarized && " · Includes earlier Q&A summary"}
-                  {item.context.snapshot_summarized && " · Uses main context summary"}
+                  {t("side_question.recent_exchanges", { count: item.context.recent_exchanges })}
+                  {item.context.history_summarized && " · " + t("side_question.contains_summary")}
+                  {item.context.snapshot_summarized && " · " + t("side_question.uses_main_summary")}
                 </p>
               )}
               {item.answer && <Markdown text={item.answer} />}
@@ -163,8 +181,8 @@ function SidePanel({
           <InputGroupTextarea
             rows={1}
             className={cn("overflow-y-auto", inlineComposer ? "max-h-40 min-h-0" : "max-h-36 min-h-9")}
-            aria-label="Side question"
-            placeholder="Ask about the current context..."
+            aria-label={t("side_question.side_question")}
+            placeholder={placeholder ?? t("side_question.placeholder")}
             value={side.draft}
             maxLength={4000}
             disabled={side.busy}
@@ -177,14 +195,16 @@ function SidePanel({
             }}
           />
           <InputGroupAddon align={inlineComposer ? "inline-end" : "block-end"}>
-            {!inlineComposer && <span className="text-muted-foreground text-xs">Isolated Q&A · No tool execution</span>}
+            {!inlineComposer && (
+              <span className="text-muted-foreground text-xs">{t("side_question.independent_qa")}</span>
+            )}
             {side.running ? (
               <InputGroupButton
                 className="ml-auto"
                 variant="destructive"
                 size="icon-xs"
                 onClick={() => void side.stop()}
-                aria-label="Stop side answer"
+                aria-label={t("side_question.stop_answer")}
               >
                 <SquareIcon />
               </InputGroupButton>
@@ -195,7 +215,7 @@ function SidePanel({
                 size="icon-xs"
                 onClick={() => void side.ask(side.draft)}
                 disabled={side.busy || !side.draft.trim() || !side.snapshot?.available}
-                aria-label="Send side question"
+                aria-label={t("side_question.send_question")}
               >
                 <ArrowUpIcon />
               </InputGroupButton>
@@ -204,19 +224,21 @@ function SidePanel({
         </InputGroup>
       </div>
       {inlineComposer && (
-        <div className="shrink-0 truncate px-3 pt-0.5 pb-1 text-muted-foreground text-xs">Isolated Q&A · No tool execution</div>
+        <div className="shrink-0 truncate px-3 pt-0.5 pb-1 text-muted-foreground text-xs">
+          {t("side_question.independent_qa")}
+        </div>
       )}
       <AlertDialog open={confirm} onOpenChange={setConfirm}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Clear side question history?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Deletes side questions for the current Agent and stops any in-progress side answer. The main session and context snapshot will be kept.
-            </AlertDialogDescription>
+            <AlertDialogTitle>{t("side_question.clear_history_title")}</AlertDialogTitle>
+            <AlertDialogDescription>{t("side_question.clear_history_desc")}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={() => void side.clear()}>Clear History</AlertDialogAction>
+            <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
+            <AlertDialogAction onClick={() => void side.clear()}>
+              {t("side_question.clear_history_action")}
+            </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
@@ -229,12 +251,19 @@ export function SideQuestionWorkspace({
   label,
   children,
   composerLayout = "stacked",
+  noSnapshotHint,
+  emptyDescription,
+  placeholder,
 }: {
   side: SideQuestions;
   label: string;
   children: ReactNode;
   composerLayout?: ComposerLayout;
+  noSnapshotHint?: string;
+  emptyDescription?: string;
+  placeholder?: string;
 }) {
+  const { t } = useTranslation();
   const mobile = useIsMobile();
   return (
     <>
@@ -246,7 +275,14 @@ export function SideQuestionWorkspace({
           <>
             <ResizableHandle withHandle />
             <ResizablePanel id="side-question" defaultSize="38%" minSize="280px" maxSize="65%">
-              <SidePanel side={side} label={label} composerLayout={composerLayout} />
+              <SidePanel
+                side={side}
+                label={label}
+                composerLayout={composerLayout}
+                noSnapshotHint={noSnapshotHint}
+                emptyDescription={emptyDescription}
+                placeholder={placeholder}
+              />
             </ResizablePanel>
           </>
         )}
@@ -254,10 +290,17 @@ export function SideQuestionWorkspace({
       <Drawer open={mobile && side.open && side.enabled} onOpenChange={side.setOpen}>
         <DrawerContent className="h-[85svh]">
           <DrawerHeader className="sr-only">
-            <DrawerTitle>Side Question</DrawerTitle>
-            <DrawerDescription>Isolated Q&A for {label}</DrawerDescription>
+            <DrawerTitle>{t("side_question.title")}</DrawerTitle>
+            <DrawerDescription>{t("side_question.independent_qa_for", { label })}</DrawerDescription>
           </DrawerHeader>
-          <SidePanel side={side} label={label} composerLayout={composerLayout} />
+          <SidePanel
+            side={side}
+            label={label}
+            composerLayout={composerLayout}
+            noSnapshotHint={noSnapshotHint}
+            emptyDescription={emptyDescription}
+            placeholder={placeholder}
+          />
         </DrawerContent>
       </Drawer>
     </>

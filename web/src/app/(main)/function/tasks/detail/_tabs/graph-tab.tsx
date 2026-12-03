@@ -10,14 +10,14 @@ import type { Edge, TaskNode } from "@/lib/types";
 export function GraphTab({ taskId }: { taskId: string }) {
   const [nodes, setNodes] = React.useState<TaskNode[]>([]);
   const [edges, setEdges] = React.useState<Edge[]>([]);
-  // Signature of the previous graph data: skip setState when polling returns
-  // identical data to avoid unnecessary full-graph rebuilds (preventing stutter
-  // during drag interactions on 20s polls). Only fields affecting rendering are included.
+  // Signature of the last graph data: when polling returns identical data, skip setState
+  // to avoid needless full-graph rebuild (dragging would otherwise be interrupted by the
+  // 20s poll and stutter). Only take fields that affect rendering.
   const sigRef = React.useRef("");
 
   React.useEffect(() => {
     let cancelled = false;
-    sigRef.current = ""; // Task changed: force next refresh
+    sigRef.current = ""; // switching tasks: force next refresh
     const load = () => {
       api
         .explorationGraph(taskId)
@@ -29,7 +29,7 @@ export function GraphTab({ taskId }: { taskId: string }) {
             ns.map((n) => [n.id, n.type, n.state, n.priority, n.payload]),
             es.map((e) => [e.src, e.dst, e.rel]),
           ]);
-          if (sig === sigRef.current) return; // Unchanged -> skip rebuild
+          if (sig === sigRef.current) return; // no change → skip rebuild
           sigRef.current = sig;
           setNodes(ns);
           setEdges(es);

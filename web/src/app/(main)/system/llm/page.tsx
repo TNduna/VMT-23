@@ -32,32 +32,32 @@ import { cn } from "@/lib/utils";
 
 import { ProfileRetryFields, RetryPolicyPanel, ZERO_OVERRIDE } from "./_components/retry";
 
-// Thinking toggle (thinking.type) and reasoning effort (reasoning_effort) are two **independent** fields,
-// configured separately — some endpoints have no thinking field and activate reasoning solely via the effort parameter.
-// Empty string in DB = field is **omitted**; Radix Select does not accept an empty value, so the UI uses the "none"
-// sentinel for omitted and converts to/from "" when reading/saving (NONE / fromStore / toStore).
+// 思考开关(thinking.type)与思考强度(reasoning_effort)是两个【互相独立】的字段，
+// 各自单独设置——有些接口没有 thinking 字段、只靠强度参数就能激活思考，故需解耦。
+// 存库空字符串 = 该字段【不发送】；Radix Select 不接受空 value，故 UI 用 "none"
+// 哨兵表示不发送，存取时与 "" 互转（NONE / fromStore / toStore）。
 const NONE = "none";
 const fromStore = (v?: string) => (v ? v : NONE);
 const toStore = (v: string) => (v === NONE ? "" : v);
 const THINKING_TYPES: { value: string; label: string }[] = [
-  { value: NONE, label: "Omit (default)" },
+  { value: NONE, label: "Not sent (default)" },
   { value: "disabled", label: "Disabled" },
   { value: "enabled", label: "Enabled" },
 ];
-// Which request field name to use for the output token limit (meaningful only for the openai format). NONE ↔ "" uses the same sentinel conversion.
+// 输出上限用哪个请求字段名（仅 openai 格式有意义）。NONE ↔ "" 走同一套哨兵转换。
 const MAX_TOKENS_FIELDS: { value: string; label: string }[] = [
   { value: NONE, label: "max_tokens (default)" },
   { value: "max_completion_tokens", label: "max_completion_tokens" },
 ];
-// The other two formats have fixed field names, so the selector is disabled and explained in the hint text.
+// 另外两种格式各自定死了字段名，选项对它们无意义，说明文案里直接讲清楚。
 const MAX_TOKENS_FIELD_HINTS: Record<string, string> = {
   openai:
-    "Which parameter key to send for the output limit. max_tokens is the default and expected by most OpenAI-compatible gateways; official OpenAI reasoning models (o-series / GPT-5) require max_completion_tokens instead and return unsupported_parameter if given max_tokens.",
-  anthropic: "Configurable for openai format only. Anthropic always uses max_tokens.",
-  "openai-responses": "Configurable for openai format only. Responses API always uses max_output_tokens.",
+    "Which key to use for the output limit. max_tokens is the default and is supported by most compatible gateways. OpenAI reasoning models (o-series / GPT-5) require max_completion_tokens; sending max_tokens returns an unsupported_parameter error.",
+  anthropic: "Only available for the OpenAI format. Anthropic always uses max_tokens.",
+  "openai-responses": "Only available for the OpenAI format. The Responses API always uses max_output_tokens.",
 };
 const EFFORT_LEVELS: { value: string; label: string }[] = [
-  { value: NONE, label: "Omit (default)" },
+  { value: NONE, label: "Not sent (default)" },
   { value: "low", label: "low" },
   { value: "medium", label: "medium" },
   { value: "high", label: "high" },
@@ -71,27 +71,27 @@ function cooldownText(secs: number) {
   return `${Math.ceil(secs / 60)}min`;
 }
 
-// Health badge displayed on a profile card. A profile without an API key cannot send requests at all, so that takes precedence;
-// other states come from the pool's circuit breaker records (when pooling is off, no new records are generated, so "Healthy" = no known faults).
+// 一个配置在卡片上显示的「是否正常」。没填 Key 的配置根本发不出请求，比熔断更该先说；
+// 其余状态来自轮询的熔断记录（轮询关着时不会产生新记录，此时「正常」= 没有已知故障）。
 type Health = { label: string; cls: string; hint?: string };
 function healthOf(p: LLMProfile, m?: LLMPoolMember): Health {
   if (!p.api_key_hint) {
     return {
-      label: "No Key",
+      label: "API key not configured",
       cls: "border-muted-foreground/40 text-muted-foreground",
-      hint: "No API Key configured; cannot be called",
+      hint: "No API key; this profile cannot be called",
     };
   }
   if (m?.state === "tripped") {
     return {
-      label: m.cooldown_secs > 0 ? `Tripped · ${cooldownText(m.cooldown_secs)}` : "Tripped",
+      label: m.cooldown_secs > 0 ? `Circuit open · ${cooldownText(m.cooldown_secs)}` : "Circuit open",
       cls: "border-destructive/50 text-destructive",
       hint: m.last_error,
     };
   }
   if (m?.state === "degraded") {
     return {
-      label: `Degraded · ${m.fails} fails`,
+      label: `Degraded · ${m.fails} failures`,
       cls: "border-amber-500/50 text-amber-600 dark:text-amber-400",
       hint: m.last_error,
     };
@@ -100,7 +100,7 @@ function healthOf(p: LLMProfile, m?: LLMPoolMember): Health {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Pool Configuration Drawer
+// 轮询配置抽屉
 // ─────────────────────────────────────────────────────────────────────────────
 
 function PoolSheet({
@@ -116,7 +116,7 @@ function PoolSheet({
 }) {
   const [busy, setBusy] = React.useState(false);
 
-  // Cooldown countdown is computed as remaining seconds by the backend — poll periodically only while the drawer is open and a profile is unhealthy.
+  // 冷却倒计时是后端算出的剩余秒数——抽屉开着且有配置不正常时才定时拉，让它走起来。
   React.useEffect(() => {
     if (!open || !pool?.enabled || !pool.chain.some((m) => m.state !== "ok")) return;
     const t = setInterval(() => void onReload(), 10_000);
@@ -130,9 +130,9 @@ function PoolSheet({
       await api.setSettings(patch);
       await onReload();
       if (patch.llm_pool_enabled !== undefined) {
-        toast.success(patch.llm_pool_enabled ? "Enabled LLM pooling" : "Disabled LLM pooling");
+        toast.success(patch.llm_pool_enabled ? "LLM profile rotation enabled" : "LLM profile rotation disabled");
       } else {
-        toast.success("Updated fallback settings");
+        toast.success("Fallback settings updated");
       }
     } catch (e) {
       toast.error(`Failed to update settings: ${(e as Error).message}`);
@@ -145,15 +145,15 @@ function PoolSheet({
     try {
       await api.resetLLMPool(id);
       await onReload();
-      toast.success(id ? "Recovered profile" : "Recovered all profiles");
+      toast.success(id ? "Profile restored" : "All profiles restored");
     } catch (e) {
-      toast.error(`Recovery failed: ${(e as Error).message}`);
+      toast.error(`Restore failed: ${(e as Error).message}`);
     }
   }
 
   const enabled = pool?.enabled ?? false;
   const chain = pool?.chain ?? [];
-  // Pool members participating in rotation (excluding those marked "Exclude from pool"), ordered by actual backend attempt order.
+  // 参与轮询的成员（排除被标记「不参与轮询」的），顺序即后端实际的尝试顺序。
   const inChain = chain.filter((m) => m.active || !m.excluded);
   const tripped = chain.filter((m) => m.state === "tripped");
 
@@ -162,24 +162,24 @@ function PoolSheet({
       <SheetContent side="right" className="flex flex-col gap-0 p-0 data-[side=right]:sm:max-w-lg">
         <SheetHeader className="px-4">
           <SheetTitle className="flex items-center gap-2">
-            <ZapIcon className="size-4" /> LLM Pool · Failover
+          <ZapIcon className="size-4" /> LLM profile rotation · failover
           </SheetTitle>
           <SheetDescription>
-            When enabled, agents <b>without a pinned model</b> automatically fail over to the next profile in the chain when the current profile is unavailable (quota exhausted, invalid key, rate-limited, or service error).
+            When enabled, Agents without a <b>specific model</b> automatically switch to the next profile if the current one is unavailable (insufficient balance, invalid key, rate limit, or service error).
           </SheetDescription>
         </SheetHeader>
 
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-6">
           <div className="flex items-center justify-between gap-4 rounded-lg border p-3">
             <div className="grid gap-0.5">
-              <Label className="text-sm">Enable Pooling</Label>
-              <p className="text-muted-foreground text-xs">Disabled by default. When disabled, only the active profile is used and failures are not failed over.</p>
+              <Label className="text-sm">Enable profile rotation</Label>
+              <p className="text-muted-foreground text-xs">Off by default. When disabled, only the active profile is used; failures are not retried with another profile.</p>
             </div>
             <Switch
               checked={enabled}
               disabled={busy}
               onCheckedChange={(v) => void toggle({ llm_pool_enabled: v })}
-              aria-label="LLM pooling toggle"
+              aria-label="LLM profile rotation"
             />
           </div>
 
@@ -187,17 +187,16 @@ function PoolSheet({
             <>
               <div className="flex items-center justify-between gap-4 rounded-lg border p-3">
                 <div className="grid gap-0.5">
-                  <Label className="text-sm">Fallback When Pinned Model Fails</Label>
+                  <Label className="text-sm">Use fallback when a specified model fails</Label>
                   <p className="text-muted-foreground text-xs">
-                    Disabled by default: if an agent or task specifies a particular profile, only that profile is used (it won&apos;t silently switch to another model).
-                    When enabled, a failing pinned profile also falls back to the pool chain below.
+                    Off by default: if an Agent or task specifies a profile, only that profile is used. When enabled, a failed specified profile falls back to the rotation chain below.
                   </p>
                 </div>
                 <Switch
                   checked={pool?.bind_fallback ?? false}
                   disabled={busy}
                   onCheckedChange={(v) => void toggle({ llm_pool_bind_fallback: v })}
-                  aria-label="Pinned profile fallback toggle"
+                  aria-label="Fallback when a specified profile fails"
                 />
               </div>
 
@@ -205,16 +204,16 @@ function PoolSheet({
 
               <div className="grid gap-2">
                 <div className="flex items-center justify-between">
-                  <Label className="text-sm">Failover Order</Label>
+                  <Label className="text-sm">Rotation order</Label>
                   {tripped.length > 0 && (
                     <Button size="sm" variant="ghost" onClick={() => void recover()}>
-                      <RotateCcwIcon /> Recover All
+                      <RotateCcwIcon /> Restore all
                     </Button>
                   )}
                 </div>
                 {inChain.length < 2 && (
                   <p className="text-muted-foreground text-xs">
-                    Only {inChain.length} available profile(s) in the pool — failover requires at least 2 profiles with an API Key configured and participating in the pool.
+                    Only {inChain.length} eligible profile(s) are available. Rotation requires at least two profiles with an API key that are included in rotation.
                   </p>
                 )}
                 {chain.map((m) => {
@@ -239,21 +238,21 @@ function PoolSheet({
                             Active
                           </Badge>
                         )}
-                        {excluded && <Badge variant="outline">Excluded</Badge>}
+                        {excluded && <Badge variant="outline">Excluded from rotation</Badge>}
                         <div className="ml-auto flex items-center gap-2">
                           {m.state === "tripped" && m.cooldown_secs > 0 && (
                             <span className="text-muted-foreground text-xs">Cooldown {cooldownText(m.cooldown_secs)}</span>
                           )}
                           {m.state === "degraded" && (
-                            <span className="text-muted-foreground text-xs">{m.fails} consecutive fails</span>
+                            <span className="text-muted-foreground text-xs">{m.fails} consecutive failures</span>
                           )}
                           {m.state !== "ok" && (
                             <Button
                               size="icon"
                               variant="ghost"
                               className="size-7"
-                              aria-label="Recover now"
-                              title="Recover now: clear circuit breaker and retry this profile on next call"
+                              aria-label="Restore profile now"
+                              title="Restore now: clear the circuit breaker and retry this profile on the next call"
                               onClick={() => void recover(m.profile_id)}
                             >
                               <RotateCcwIcon className="size-3.5" />
@@ -275,13 +274,13 @@ function PoolSheet({
                 })}
                 {chain.length === 0 && (
                   <div className="rounded-lg border border-dashed p-4 text-center text-muted-foreground text-sm">
-                    No profiles yet
+                    No profiles configured
                   </div>
                 )}
               </div>
 
               <div className="rounded-lg border border-dashed p-3 text-muted-foreground text-xs leading-relaxed">
-                The active profile is always 1st in line, followed by other profiles in descending priority order (configured per profile). After failing, a profile enters cooldown (60s → 5min → 30min), is skipped during cooldown, and automatically rejoins once recovered. Profiles whose context window cannot fit the current request are skipped. Agents and tasks with a pinned model do not participate in pooling by default.
+                The active profile always has first priority; other profiles are ordered by priority (configured on each profile). A failed profile enters cooldown (60s → 5min → 30min), is skipped during cooldown, and is automatically retried afterward. Profiles whose context window is too small for the current request are skipped. Agents and tasks with an explicitly specified model are excluded by default.
               </div>
             </>
           )}
@@ -292,7 +291,7 @@ function PoolSheet({
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Model Profile Drawer (shared form for Create / Edit)
+// 模型配置抽屉（新建 / 编辑共用同一套表单）
 // ─────────────────────────────────────────────────────────────────────────────
 
 function ProfileSheet({
@@ -301,14 +300,14 @@ function ProfileSheet({
   onOpenChange,
   onSaved,
 }: {
-  profile: LLMProfile | null; // null = create new
+  profile: LLMProfile | null; // null = 新建
   open: boolean;
   onOpenChange: (o: boolean) => void;
   onSaved: (id: string) => void;
 }) {
   const isNew = !profile;
   const [name, setName] = React.useState("");
-  const [format, setFormat] = React.useState<"anthropic" | "openai" | "openai-responses">("anthropic");
+  const [format, setFormat] = React.useState<"anthropic" | "openai" | "openai-responses" | "jev">("anthropic");
   const [model, setModel] = React.useState("");
   const [baseUrl, setBaseUrl] = React.useState("");
   const [proxy, setProxy] = React.useState("");
@@ -316,29 +315,29 @@ function ProfileSheet({
   const [keyHint, setKeyHint] = React.useState("");
   const [rps, setRps] = React.useState("0");
   const [rpm, setRpm] = React.useState("0");
-  const [cw, setCw] = React.useState("0"); // Context window (K tokens); 0 = default 200K
+  const [cw, setCw] = React.useState("0"); // 上下文窗口(K tokens);0=默认200K
   const [thinkingType, setThinkingType] = React.useState(NONE);
   const [effort, setEffort] = React.useState(NONE);
-  const [priority, setPriority] = React.useState("0"); // Pool priority; higher = earlier
+  const [priority, setPriority] = React.useState("0"); // 轮询顺位;越大越先
   const [poolExclude, setPoolExclude] = React.useState(false);
-  const [streaming, setStreaming] = React.useState(true); // true = streaming (default); false = non-streaming
-  const [maxTokens, setMaxTokens] = React.useState("0"); // Max output tokens per reply; 0 = omit
-  const [maxTokensField, setMaxTokensField] = React.useState(NONE); // Field name for output limit; NONE = max_tokens
-  const [sessionHeaderKey, setSessionHeaderKey] = React.useState(""); // Custom session header name; empty = omit
-  const [retry, setRetry] = React.useState<LLMRetryOverride>(ZERO_OVERRIDE); // Per-profile retry override; all 0 = inherit global
+  const [streaming, setStreaming] = React.useState(true); // true=流式(默认);false=非流式
+  const [maxTokens, setMaxTokens] = React.useState("0"); // 单次回复输出上限;0=不发送
+  const [maxTokensField, setMaxTokensField] = React.useState(NONE); // 上限用哪个字段名;NONE=max_tokens
+  const [sessionHeaderKey, setSessionHeaderKey] = React.useState(""); // 自定义会话头名;空=不发送
+  const [retry, setRetry] = React.useState<LLMRetryOverride>(ZERO_OVERRIDE); // 本配置的重试覆盖;全 0=跟随全局
   const [testing, setTesting] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
   const [models, setModels] = React.useState<string[]>([]);
   const [loadingModels, setLoadingModels] = React.useState(false);
   const [modelsOpen, setModelsOpen] = React.useState(false);
 
-  // Populate the form from `profile` whenever opened (or reset to defaults when creating new).
-  // Closing and reopening starts clean without leftover state from the previous profile.
+  // 每次打开时从传入的 profile 灌一遍表单（新建则重置为默认值）。抽屉关掉再打开
+  // 就是一次干净的开始，不会留下上一个配置的残影。
   React.useEffect(() => {
     if (!open) return;
     setName(profile?.name ?? "");
-    setFormat(profile?.format === "openai" || profile?.format === "openai-responses" ? profile.format : "anthropic");
-    setModel(profile?.model ?? "");
+    setFormat(profile?.format === "openai" || profile?.format === "openai-responses" || profile?.format === "jev" ? profile.format : "anthropic");
+    setModel(profile?.model ?? (profile?.format === "jev" ? "jev-latest" : ""));
     setBaseUrl(profile?.base_url ?? "");
     setProxy(profile?.proxy ?? "");
     setRps(String(profile?.rate_per_second ?? 0));
@@ -385,8 +384,8 @@ function ProfileSheet({
     if (testing) return;
     setTesting(true);
     try {
-      // Test with the actual thinking parameters configured on the profile so unsupported fields fail right here
-      // rather than during a task run. Pass profileId so stored key is used if the key input is left blank.
+      // 用配置实际会跑的思考参数来测，这样不支持该字段的模型在这里就失败，
+      // 而不是等到跑任务时才炸。传 profile id：Key 输入框留空时用已存的 Key。
       const r = await api.testLLM(
         format,
         model,
@@ -399,12 +398,12 @@ function ProfileSheet({
         streaming,
         sessionHeaderKey.trim(),
       );
-      // Display the model's reply too: seeing an actual response confirms end-to-end chat compatibility.
+      // 回复内容一并展示：看得见模型确实说了话，才算和会话里跑通是一回事。
       if (r.ok)
-        toast.success(`Connected · ${r.latency_ms ?? "?"}ms · ${r.model ?? model}`, {
-          description: r.reply ? `Reply: ${r.reply}` : undefined,
+        toast.success(`Connection successful · ${r.latency_ms ?? "?"} ms · ${r.model ?? model}`, {
+            description: r.reply ? `Reply: ${r.reply}` : undefined,
         });
-      else toast.error(`Connection failed: ${r.error ?? "Unknown"}`);
+      else toast.error(`Connection failed: ${r.error ?? "Unknown error"}`);
     } catch (e) {
       toast.error(`Test error: ${(e as Error).message}`);
     } finally {
@@ -414,7 +413,7 @@ function ProfileSheet({
 
   async function save() {
     if (!name.trim() || !model.trim()) {
-      toast.error("Please enter both name and model");
+      toast.error("Enter a name and model");
       return;
     }
     if (saving) return;
@@ -437,14 +436,14 @@ function ProfileSheet({
         pool_exclude: poolExclude,
         streaming,
         max_tokens: Math.max(0, Number(maxTokens) || 0),
-        // Output limit field name only applies to openai (Chat Completions); other formats fall back to default.
-        // Backend normalizes this too, we just avoid sending contradictory values from the UI.
+        // 字段名开关只对 openai(Chat Completions) 有意义，其它格式一律回落到默认；
+        // 后端也会再做一次同样的归一化，这里只是别让 UI 送出自相矛盾的值。
         max_tokens_field: format === "openai" ? toStore(maxTokensField) : "",
         session_header_key: sessionHeaderKey.trim(),
         retry,
       });
-      if (isNew) toast.success(`Created: ${name.trim()} (click "Set Active" on the card to enable)`);
-      else toast.success(profile?.is_default ? "Saved. Active profile changes take effect immediately without restart" : "Saved");
+      if (isNew) toast.success(`Created: ${name.trim()} (select “Set active” on the card to enable it)`);
+      else toast.success(profile?.is_default ? "Saved. The active profile takes effect immediately; no restart is needed." : "Saved");
       onSaved(String(id));
       onOpenChange(false);
     } catch (e) {
@@ -462,7 +461,7 @@ function ProfileSheet({
       >
         <SheetHeader className="px-4">
           <SheetTitle className="flex items-center gap-2">
-            {isNew ? "New Model Profile" : `Edit: ${profile?.name}`}
+            {isNew ? "Create model profile" : `Edit: ${profile?.name}`}
             {profile?.is_default && (
               <Badge variant="outline" className="border-amber-400/50 text-amber-500">
                 Active
@@ -471,8 +470,8 @@ function ProfileSheet({
           </SheetTitle>
           <SheetDescription>
             {isNew
-              ? "New profiles are not activated automatically; click 'Set Active' on the card to enable."
-              : "Click Save after making changes; saving the active profile applies immediately to all agents."}
+              ? "New profiles are not activated automatically. Select “Set active” on the profile card to enable one."
+              : "Save your changes. Updates to the active profile take effect immediately for all Agents."}
           </SheetDescription>
         </SheetHeader>
 
@@ -482,21 +481,26 @@ function ProfileSheet({
               <Label htmlFor="p-name">Name</Label>
               <Input
                 id="p-name"
-                placeholder="e.g. OpenAI Production"
+                placeholder="e.g. OpenAI production"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
               />
             </div>
             <div className="grid gap-2">
               <Label>Format</Label>
-              <Select value={format} onValueChange={(v) => setFormat(v as "anthropic" | "openai" | "openai-responses")}>
+              <Select value={format} onValueChange={(v) => {
+                const next = v as "anthropic" | "openai" | "openai-responses" | "jev";
+                setFormat(next);
+                if (next === "jev" && !model.trim()) setModel("jev-latest");
+              }}>
                 <SelectTrigger>
-                  <SelectValue placeholder="Select format" />
+                  <SelectValue placeholder="Select a format" />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="anthropic">Anthropic</SelectItem>
                   <SelectItem value="openai">OpenAI (Chat Completions)</SelectItem>
                   <SelectItem value="openai-responses">OpenAI (Responses API)</SelectItem>
+                  <SelectItem value="jev">Jev / System One (intercept verdicts only)</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -512,8 +516,8 @@ function ProfileSheet({
                 value={model}
                 onChange={(e) => setModel(e.target.value)}
               />
-              {/* modal: This Popover is portaled to <body> outside the Sheet's scroll lock;
-                  without modal, the list renders but cannot scroll. modal gives it the top-most scroll lock. */}
+              {/* modal: 这个 Popover 的内容被 portal 到 <body>，在 Sheet 的滚动锁之外，
+                  不加 modal 时列表能渲染却滚不动。modal 让它自己持有最上层滚动锁。 */}
               <Popover open={modelsOpen} onOpenChange={setModelsOpen} modal>
                 <PopoverTrigger asChild>
                   <Button
@@ -523,7 +527,7 @@ function ProfileSheet({
                     className="shrink-0"
                     disabled={loadingModels}
                     onClick={loadModels}
-                    title="Fetch available models from API"
+                    title="Load available models from the API"
                   >
                     {loadingModels ? <Loader2Icon className="animate-spin" /> : <RefreshCwIcon />}
                   </Button>
@@ -547,6 +551,9 @@ function ProfileSheet({
                 )}
               </Popover>
             </div>
+            {format === "jev" && (
+              <p className="text-muted-foreground text-xs">Jev / System One can load the models available to your account. The default model is <code className="font-mono">jev-latest</code>.</p>
+            )}
           </div>
 
           <div className="grid gap-2">
@@ -570,21 +577,22 @@ function ProfileSheet({
               onChange={(e) => setProxy(e.target.value)}
             />
             <p className="text-muted-foreground text-xs">
-              Used for outbound LLM requests only. Supports http/https/socks5 with optional credentials (e.g. socks5://user:pass@host:port; URL-encode special characters in passwords). Leave empty for direct connection.
+              Only outbound LLM requests use this proxy. HTTP, HTTPS, and SOCKS5 proxies with credentials are supported. Example: proxy.example:port.
+              URL-encode special characters in passwords. Leave blank for a direct connection.
             </p>
           </div>
 
           <div className="grid gap-2">
-            <Label htmlFor="p-session-header">Custom Session Header (optional)</Label>
+            <Label htmlFor="p-session-header">Custom session header (optional)</Label>
             <Input
               id="p-session-header"
               className="font-mono"
-              placeholder="e.g. x-session-id (empty = omit)"
+              placeholder="e.g. x-session-id (leave blank to omit)"
               value={sessionHeaderKey}
               onChange={(e) => setSessionHeaderKey(e.target.value)}
             />
             <p className="text-muted-foreground text-xs">
-              When set, every request includes this HTTP header populated automatically with the <b>current session ID</b> (e.g. conv-12 for chat sessions, exp3-worker-i87 for workers). Useful for gateways that perform prompt caching or sticky routing by session-id header; stable across turns within a session and unique across sessions. Leave empty to omit.
+              When configured, this HTTP header is included in every request. Its value is the <b>current session ID</b> (e.g. conv-12 for chat or exp3-worker-i87 for a worker). Use this with gateways that support prompt caching or sticky routing by session ID. The value stays stable within a session and differs between sessions. Leave blank to omit the header.
             </p>
           </div>
 
@@ -593,7 +601,7 @@ function ProfileSheet({
             <Input
               id="p-api-key"
               type="password"
-              placeholder={keyHint ? `Configured (${keyHint}), leave empty to keep` : "sk-…"}
+              placeholder={keyHint ? `Set (${keyHint}); leave blank to keep the current key` : "sk-…"}
               value={apiKey}
               onChange={(e) => setApiKey(e.target.value)}
             />
@@ -601,15 +609,15 @@ function ProfileSheet({
 
           <div className="grid gap-4 sm:grid-cols-3">
             <div className="grid gap-2">
-              <Label htmlFor="p-rps">Rate / Sec</Label>
+              <Label htmlFor="p-rps">Requests per second</Label>
               <Input id="p-rps" type="number" min={0} value={rps} onChange={(e) => setRps(e.target.value)} />
             </div>
             <div className="grid gap-2">
-              <Label htmlFor="p-rpm">Rate / Min</Label>
+              <Label htmlFor="p-rpm">Requests per minute</Label>
               <Input id="p-rpm" type="number" min={0} value={rpm} onChange={(e) => setRpm(e.target.value)} />
             </div>
             <div className="grid gap-2">
-              <Label htmlFor="p-cw">Context Window (K)</Label>
+              <Label htmlFor="p-cw">Context window (K tokens)</Label>
               <Input
                 id="p-cw"
                 type="number"
@@ -622,17 +630,17 @@ function ProfileSheet({
             </div>
           </div>
           <p className="-mt-2 text-muted-foreground text-xs">
-            Rate limit 0 = unlimited, shared across all agents. Context window is in K (thousand tokens), 0 = default 200K, max 1000 (1M); setting it too high may prevent context compaction from triggering.
+            Set a limit to 0 for no limit; limits are shared by all Agents. Context window is in thousands of tokens: 0 uses the 200K default, and the maximum is 1000 (1M). Setting it too high may prevent compaction from triggering.
           </p>
 
           <div className="grid gap-3 rounded-lg border p-3">
             <div className="flex items-center justify-between gap-4">
               <div className="grid gap-0.5">
                 <Label htmlFor="p-priority" className="text-sm">
-                  Pool Priority
+                  Rotation priority
                 </Label>
                 <p className="text-muted-foreground text-xs">
-                  Higher numbers are selected first; the active profile is always 1st regardless of this value. Profiles with equal priority rotate in round-robin order to distribute quota.
+                  Higher values are selected first. The active profile always comes first regardless of this value. Profiles with the same priority take turns going first to distribute usage.
                 </p>
               </div>
               <Input
@@ -645,18 +653,18 @@ function ProfileSheet({
             </div>
             <div className="flex items-center justify-between gap-4 border-t pt-3">
               <div className="grid gap-0.5">
-                <Label className="text-sm">Exclude from Pool</Label>
+                <Label className="text-sm">Exclude from rotation</Label>
                 <p className="text-muted-foreground text-xs">
-                  When enabled, this profile won&apos;t be used as a failover target (it can still be explicitly pinned by an agent or task). Useful for expensive profiles dedicated to specific agents.
+                  When enabled, this profile is not used as a failover target, but can still be explicitly selected by an Agent or task. Use this for costly profiles reserved for specific Agents.
                 </p>
               </div>
-              <Switch checked={poolExclude} onCheckedChange={setPoolExclude} aria-label="Exclude from pool" />
+              <Switch checked={poolExclude} onCheckedChange={setPoolExclude} aria-label="Exclude from rotation" />
             </div>
             <div className="flex items-center justify-between gap-4 border-t pt-3">
               <div className="grid gap-0.5">
-                <Label className="text-sm">Streaming Output · streaming</Label>
+                <Label className="text-sm">Streaming output</Label>
                 <p className="text-muted-foreground text-xs">
-                  Enabled (default) uses streaming SSE with live progress and real-time token counts. Disabling switches to non-streaming (stream:false, returning the full response at once) — useful for working around buggy gateway SSE implementations (empty frames / dropped thinking chunks), at the cost of live progress during generation.
+                  Enabled by default: use streaming SSE for live progress and token counts. Disable to use non-streaming mode (stream:false), which returns the complete response at once. This can work around gateways with broken SSE implementations (empty frames or missing reasoning fields), but live progress will not be available.
                 </p>
               </div>
               <Switch checked={streaming} onCheckedChange={setStreaming} aria-label="Streaming output" />
@@ -667,10 +675,12 @@ function ProfileSheet({
             <div className="flex items-center justify-between gap-4">
               <div className="grid gap-0.5">
                 <Label htmlFor="p-max-tokens" className="text-sm">
-                  Max Output Tokens · max tokens
+                  Output limit · max tokens
                 </Label>
                 <p className="text-muted-foreground text-xs">
-                  Maximum tokens generated per single reply, sent with every request. 0 (default) = omit the field and let the server decide. This is separate from &ldquo;Context Window&rdquo; above (which is total model capacity used locally for compaction thresholds). Setting this too low may truncate reasoning models mid-thought before any answer is produced.
+                  Maximum number of tokens to generate in a response. This value is sent with every request. 0 (default) omits the field and lets the server choose.
+                  This differs from the context window above, which is the model's total capacity and is used locally to calculate compaction thresholds.
+                  If set too low, reasoning models may be cut off before producing an answer.
                 </p>
               </div>
               <Input
@@ -685,7 +695,7 @@ function ProfileSheet({
             </div>
             <div className="flex items-center justify-between gap-4 border-t pt-3">
               <div className="grid gap-0.5">
-                <Label className="text-sm">Max Tokens Field Name</Label>
+                <Label className="text-sm">Output limit field</Label>
                 <p className="text-muted-foreground text-xs">{MAX_TOKENS_FIELD_HINTS[format]}</p>
               </div>
               <Select
@@ -710,9 +720,9 @@ function ProfileSheet({
           <div className="grid gap-3 rounded-lg border p-3">
             <div className="flex items-center justify-between gap-4">
               <div className="grid gap-0.5">
-                <Label className="text-sm">Thinking Toggle · thinking.type</Label>
+                <Label className="text-sm">Reasoning toggle · thinking.type</Label>
                 <p className="text-muted-foreground text-xs">
-                  Controls whether the thinking field is sent. Omit = do not send the field (compatible with models like MiniMax that reject it); Disabled = send disabled; Enabled = send enabled. Independent of reasoning effort below.
+                  Controls whether to send the thinking field. “Not sent” omits it (for compatibility with models such as MiniMax); “Disabled” sends disabled; “Enabled” sends enabled. This is independent of the reasoning effort below.
                 </p>
               </div>
               <Select value={thinkingType} onValueChange={setThinkingType}>
@@ -730,9 +740,9 @@ function ProfileSheet({
             </div>
             <div className="flex items-center justify-between gap-4 border-t pt-3">
               <div className="grid gap-0.5">
-                <Label className="text-sm">Reasoning Effort · reasoning_effort</Label>
+                <Label className="text-sm">Reasoning effort · reasoning_effort</Label>
                 <p className="text-muted-foreground text-xs">
-                  Independent effort level (OpenAI reasoning_effort / Anthropic output_config.effort). Some endpoints lack a thinking field and activate reasoning solely via effort, so this can be set while omitting the thinking toggle.
+                  Independent effort setting (OpenAI reasoning_effort / Anthropic output_config.effort). Some APIs activate reasoning using effort alone and do not have a thinking field, so this can be set independently.
                 </p>
               </div>
               <Select value={effort} onValueChange={setEffort}>
@@ -756,7 +766,7 @@ function ProfileSheet({
         <div className="flex gap-2 border-t px-4 py-3">
           <Button variant="outline" onClick={testConnection} disabled={testing}>
             {testing ? <Loader2Icon className="animate-spin" /> : <PlugZapIcon />}
-            {testing ? "Testing…" : "Test Connection"}
+            {testing ? "Testing…" : "Test connection"}
           </Button>
           <Button onClick={save} disabled={saving} className="flex-1">
             {saving && <Loader2Icon className="animate-spin" />}
@@ -775,8 +785,8 @@ export default function LLMPage() {
   const [profiles, setProfiles] = React.useState<LLMProfile[]>([]);
   const [pool, setPool] = React.useState<LLMPoolStatus | null>(null);
   const [poolOpen, setPoolOpen] = React.useState(false);
-  // Keep drawer open state and editing target separate: when closing, `editing` stays unchanged
-  // so the title doesn't flash from "Edit X" to "New" during the close animation. editing = null means create new.
+  // 抽屉的开关和内容分开存：关闭时 editing 保持不变，否则关闭动画期间标题会从
+  // 「编辑 X」闪成「新建」。editing = null 表示新建。
   const [editOpen, setEditOpen] = React.useState(false);
   const [editing, setEditing] = React.useState<LLMProfile | null>(null);
   const openEditor = React.useCallback((p: LLMProfile | null) => {
@@ -805,7 +815,7 @@ export default function LLMPage() {
     void load();
   }, [load]);
 
-  // Health badges on cards look up pool status by profile id.
+  // 卡片上的健康徽章按 profile id 取轮询状态。
   const health = React.useMemo(() => {
     const m = new Map<string, LLMPoolMember>();
     for (const c of pool?.chain ?? []) m.set(c.profile_id, c);
@@ -844,12 +854,12 @@ export default function LLMPage() {
         <div>
           <h1 className="font-semibold text-xl tracking-tight">LLM</h1>
           <p className="text-muted-foreground text-sm">
-            Format, model, and rate-limit profiles shared across all agents. Click a card to edit; the starred card is the active profile.
+            Format, model, and rate-limit settings shared by all Agents. Select a card to edit it; the star marks the active profile.
           </p>
         </div>
         <div className="flex items-center gap-2">
           <Button size="sm" variant="outline" onClick={() => setPoolOpen(true)}>
-            <ZapIcon /> Pool Settings
+            <ZapIcon /> Rotation settings
             {poolOn && (
               <Badge variant="outline" className="ml-1 border-emerald-500/50 text-emerald-600 dark:text-emerald-400">
                 Enabled
@@ -864,8 +874,8 @@ export default function LLMPage() {
 
       <Tabs defaultValue="profiles" className="flex-1">
         <TabsList>
-          <TabsTrigger value="profiles">Model Profiles</TabsTrigger>
-          <TabsTrigger value="retry">Retry &amp; Backoff</TabsTrigger>
+          <TabsTrigger value="profiles">Model profiles</TabsTrigger>
+          <TabsTrigger value="retry">Retries and backoff</TabsTrigger>
         </TabsList>
 
         <TabsContent value="profiles" className="mt-4">
@@ -873,7 +883,7 @@ export default function LLMPage() {
             {profiles.map((p) => {
               const h = healthOf(p, health.get(p.id));
               return (
-                // biome-ignore lint/a11y/useSemanticElements: card contains its own action buttons; using a native <button> would cause nested buttons (invalid HTML)
+                // biome-ignore lint/a11y/useSemanticElements: 卡片内含自己的操作按钮，用原生 <button> 会造成按钮嵌套（非法 HTML）
                 <Card
                   key={p.id}
                   role="button"
@@ -902,7 +912,7 @@ export default function LLMPage() {
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="truncate font-medium text-sm">{p.name}</span>
                           <Badge variant="outline" className="uppercase">
-                            {p.format}
+                            {p.format === "jev" ? "Jev / System One" : p.format}
                           </Badge>
                           <Badge variant="outline" className={cn("ml-auto", h.cls)} title={h.hint}>
                             {h.label}
@@ -919,12 +929,12 @@ export default function LLMPage() {
                       </span>
                       {p.proxy && <span className="truncate">Proxy {p.proxy}</span>}
                       {p.reasoning_effort && (
-                        <span>Effort {p.reasoning_effort === "off" ? "off" : p.reasoning_effort}</span>
+                        <span>Reasoning {p.reasoning_effort === "off" ? "Off" : p.reasoning_effort}</span>
                       )}
-                      {/* Pool-related fields are only meaningful when pooling is enabled; hide them when off to save space */}
+                      {/* 轮询相关的两个字段只在轮询开着时才有意义，关着时不占版面 */}
                       {poolOn &&
                         !p.is_default &&
-                        (p.pool_exclude ? <span>Excluded from pool</span> : <span>Priority {p.priority ?? 0}</span>)}
+                        (p.pool_exclude ? <span>Excluded from rotation</span> : <span>Priority {p.priority ?? 0}</span>)}
                     </div>
 
                     <div className="mt-1 flex gap-2">
@@ -932,13 +942,13 @@ export default function LLMPage() {
                         size="sm"
                         variant="outline"
                         className="flex-1"
-                        disabled={p.is_default}
+                        disabled={p.is_default || p.format === "jev"}
                         onClick={(e) => {
                           e.stopPropagation();
                           void activate(p.id, p.name);
                         }}
                       >
-                        {p.is_default ? "Active" : "Set Active"}
+                        {p.is_default ? "Active" : p.format === "jev" ? "Verdict only" : "Set active"}
                       </Button>
                       <Button
                         size="icon"
@@ -958,7 +968,7 @@ export default function LLMPage() {
             })}
             {profiles.length === 0 && (
               <div className="col-span-full rounded-lg border border-dashed p-10 text-center text-muted-foreground text-sm">
-                No model profiles yet. Click &ldquo;New&rdquo; in the top right to create one.
+                No model profiles yet. Select “New” in the upper-right to create one.
               </div>
             )}
           </div>

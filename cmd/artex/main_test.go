@@ -17,3 +17,4 @@ func TestShutdownContextPreservesNamedCause(t *testing.T) {
 		t.Fatalf("code=%q ok=%v, want shutdown", code, ok)
 	}
 }
+

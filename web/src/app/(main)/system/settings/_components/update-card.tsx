@@ -15,12 +15,13 @@ import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
-import { api, sseUrl } from "@/lib/api";
-import type { UpdateCheck, UpdateProgress } from "@/lib/types";
+import { api, openSSE } from "@/lib/api";
+import type { UpdateCheck, UpdateProgress, UpdateSettings } from "@/lib/types";
 
-/** Maximum time to wait for the new version to come online. An upgrade goes through three process starts
- *  (stage → swap → new binary), each taking a few seconds; three minutes covers slow disks and Docker container rebuilds. */
+/** Maximum time to wait for a new version to come online. One upgrade goes through three process startups (staging → swap → new version), each seconds-level; three minutes is enough to cover slow disks and Docker container rebuilds. */
 const RESTART_TIMEOUT_MS = 180_000;
 
 function humanSize(n?: number): string {
@@ -41,12 +42,38 @@ export function UpdateCard() {
   const [info, setInfo] = React.useState<UpdateCheck | null>(null);
   const [checking, setChecking] = React.useState(true);
   const [progress, setProgress] = React.useState<UpdateProgress | null>(null);
-  // Separate from progress: once staging completes the process exits and SSE disconnects, so we switch to polling /api/health.
+  // 与 progress 分开：暂存完成后进程就没了，SSE 会断，此时要切到轮询 /api/version。
   const [restarting, setRestarting] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
 
-  // `quiet` also decides whether to bypass the backend cache: automatic check on page load uses the cache (already checked by topbar),
-  // while manually clicking "Check for Updates" forces a fresh upstream check so newly published releases appear immediately.
+  const [network, setNetwork] = React.useState<UpdateSettings | null>(null);
+  const [savedNetwork, setSavedNetwork] = React.useState<UpdateSettings | null>(null);
+  const [savingNetwork, setSavingNetwork] = React.useState(false);
+  const [networkError, setNetworkError] = React.useState("");
+  const streamRef = React.useRef<ReturnType<typeof openSSE> | null>(null);
+  const networkDirty = network?.proxy !== savedNetwork?.proxy;
+
+  React.useEffect(() => {
+    let active = true;
+    api
+      .getUpdateSettings()
+      .then((settings) => {
+        if (!active) return;
+        setNetwork(settings);
+        setSavedNetwork(settings);
+      })
+      .catch((e) => {
+        if (active) setNetworkError("Failed to read update network settings: " + (e as Error).message);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  React.useEffect(() => () => streamRef.current?.close(), []);
+
+  // quiet 同时决定要不要绕过后端缓存：进页面时的自动检查用缓存（顶栏刚查过），
+  // 用户手动点「检查更新」则强制回源，否则刚发布的版本要等缓存过期才看得到。
   const check = React.useCallback((quiet = false) => {
     setChecking(true);
     api
@@ -54,13 +81,13 @@ export function UpdateCard() {
       .then((r) => {
         setInfo(r);
         if (!quiet) {
-          if (r.error) toast.error("Update check failed: " + r.error);
-          else if (r.has_update) toast.success(`New version available: ${r.latest}`);
-          else if (r.comparable) toast.success("You are on the latest version");
+          if (r.error) toast.error("Failed to check for updates: " + r.error);
+          else if (r.has_update) toast.success(`Found new version ${r.latest}`);
+          else if (r.comparable) toast.success("Already on the latest version");
         }
       })
       .catch((e) => {
-        if (!quiet) toast.error("Update check failed: " + (e as Error).message);
+        if (!quiet) toast.error("Failed to check for updates: " + (e as Error).message);
       })
       .finally(() => setChecking(false));
   }, []);
@@ -69,38 +96,56 @@ export function UpdateCard() {
     check(true);
   }, [check]);
 
-  // Poll /api/health until the version string changes.
+  const saveNetwork = async () => {
+    if (!network) return;
+    setSavingNetwork(true);
+    setNetworkError("");
+    try {
+      const settings = await api.saveUpdateSettings({
+        proxy: network.proxy,
+      });
+      setNetwork(settings);
+      setSavedNetwork(settings);
+      toast.success("Update network settings saved");
+      check();
+    } catch (e) {
+      setNetworkError((e as Error).message);
+    } finally {
+      setSavingNetwork(false);
+    }
+  };
+
+  // 携带管理员 JWT 轮询 /api/version 直到版本号变化。
   //
-  // The condition must be "version changed" rather than "reachable": during binary swap the old version
-  // briefly starts once more (solely to swap vmt23.new into place and exit immediately), so checking reachability alone would fire prematurely.
+  // 判据必须是"版本变了"而不是"能连上了"：换装过程中旧版本会短暂地重新起来一次
+  // （那一次只负责把 CAUTIOUSMEMORY.new 换上去然后立刻退出），只看连通性会误判成功。
   const waitForNewVersion = React.useCallback(async (fromVersion: string) => {
     setRestarting(true);
     const deadline = Date.now() + RESTART_TIMEOUT_MS;
     while (Date.now() < deadline) {
       await sleep(2000);
       try {
-        const r = await fetch("/api/health", { cache: "no-store" });
-        if (r.ok) {
-          const j = (await r.json()) as { version?: string };
-          if (j.version && j.version !== fromVersion) {
-            toast.success(`Updated to ${j.version}, reloading page…`);
-            await sleep(800);
-            window.location.reload();
-            return;
-          }
+        const { version } = await api.version();
+        if (version && version !== fromVersion) {
+          toast.success(`Updated to ${version}, reloading page`);
+          await sleep(800);
+          window.location.reload();
+          return;
         }
       } catch {
-        // Connection failures during the restart window are expected; keep polling.
+        // 重启窗口内连不上是预期的，继续轮询。
       }
     }
     setRestarting(false);
-    toast.error("Timed out waiting for service restart. Please check backend logs or verify that vmt-23 was started via start.sh / start.bat.");
+    setBusy(false);
+    toast.error("Waiting for service restart timed out. Please check backend logs, or confirm CAUTIOUSMEMORY is started via start.sh / start.bat.");
   }, []);
 
-  // Subscribe to update progress. SSE bypasses Next.js /api rewrites (which buffer responses and block event streaming).
+  // 订阅更新进度。SSE 不走 Next 的 /api 重写（那层会缓冲，事件推不出来）。
   const openStream = React.useCallback(
     (fromVersion: string) => {
-      const es = new EventSource(sseUrl("/api/update/stream"));
+      streamRef.current?.close();
+      const es = openSSE("/api/update/stream");
       es.onmessage = (ev) => {
         let p: UpdateProgress;
         try {
@@ -120,10 +165,11 @@ export function UpdateCard() {
           void waitForNewVersion(fromVersion);
         }
       };
+      streamRef.current = es;
       es.onerror = () => {
-        // SSE inevitably disconnects when the process exits. If we're already waiting for restart, this is normal
-        // and /api/health polling will take over.
-        es.close();
+        // 进程退出时 SSE 必然断开。如果已经进入等待重启，这属于正常现象，
+        // 交给 /api/version 轮询继续判定即可。
+        // EventSource 自动重连，恢复服务端保存的当前进度。
       };
       return es;
     },
@@ -134,31 +180,34 @@ export function UpdateCard() {
     if (!info) return;
     const from = info.current;
     const ok = window.confirm(
-      `Update to ${info.latest}?\n\n` +
-        "The application will restart and any running tasks will be interrupted.\n" +
+      `Confirm update to ${info.latest}?\n\n` +
+        "Updating will restart the program, running tasks will be interrupted.\n" +
         (info.mode === "docker"
-          ? "\nNote: In-container updates only replace the vmt-23 binary itself, not image toolchains like playwright or nmap. " +
-            "If the new version requires updated tools, use `docker compose pull` instead."
+          ? "\nNote: container updates only replace the program itself, will not update playwright / nmap etc. toolchains inside the image; " +
+            "if the new version depends on new tools, please use docker compose pull instead."
           : ""),
     );
     if (!ok) return;
 
     setBusy(true);
     setProgress({ phase: "downloading", percent: 0, message: "Preparing…" });
-    const es = openStream(from);
-    api.applyUpdate().catch((e) => {
-      es.close();
-      setBusy(false);
-      setProgress(null);
-      toast.error("Failed to start update: " + (e as Error).message);
-    });
+    api
+      .applyUpdate()
+      .then(() => {
+        openStream(from);
+      })
+      .catch((e) => {
+        setBusy(false);
+        setProgress(null);
+        toast.error("Failed to start update: " + (e as Error).message);
+      });
   };
 
   const doRollback = () => {
     if (!info) return;
     if (
       !window.confirm(
-        "Roll back to the previous version?\n\nThe application will restart and any running tasks will be interrupted.\nNote: Database schema migrations are not rolled back, so the older version may not recognize data written by the newer version.",
+        "Roll back to previous version?\n\nThe program will restart, running tasks will be interrupted.\nNote: database structure will not roll back, old versions may not recognize data written by the new version.",
       )
     )
       return;
@@ -178,22 +227,61 @@ export function UpdateCard() {
 
   const phase = progress?.phase;
   const showProgress = busy || restarting;
-  // Only the downloading phase has a real percentage (computed from Content-Length). Verification, extraction, and restart
-  // have indeterminate duration, so we fill the bar to 100% with a pulse animation to indicate ongoing work.
+  // 只有下载阶段拿得到真实百分比（按 Content-Length 算）。校验/解压/等待重启都是
+  // 时长不可知的阶段，进度条填满并加个脉冲动画表示"在忙但说不准还要多久"。
   const downloading = !restarting && phase === "downloading";
   const pct = downloading ? Math.max(progress?.percent ?? 0, 0) : 100;
 
   return (
-    // The settings page uses a multi-column masonry layout; each card manages its own bottom margin and avoids column breaks (see comment in page.tsx).
+    // 设置页是多列瀑布流布局，卡片自己负责行间距并禁止跨列断开（见 page.tsx 的注释）。
     <Card className="mb-4 break-inside-avoid md:mb-6">
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-base">
           <DownloadIcon className="size-4" />
-          Version &amp; Updates
+          Version & updates
         </CardTitle>
-        <CardDescription>Check for and install new versions from GitHub. Updating restarts the application and interrupts running tasks.</CardDescription>
+        <CardDescription>Check and install new versions from GitHub. Updating will restart the program, running tasks will be interrupted.</CardDescription>
       </CardHeader>
-      <CardContent className="space-y-4">
+      <CardContent className="flex flex-col gap-4">
+        <FieldGroup>
+          <Field data-invalid={!!networkError} data-disabled={busy || restarting || savingNetwork || !network}>
+            <FieldLabel htmlFor="update-proxy" className="text-sm font-normal text-muted-foreground">
+              Update proxy (optional)
+            </FieldLabel>
+            <div className="flex items-center gap-2">
+              <Input
+                id="update-proxy"
+                autoComplete="off"
+                placeholder="http://host:port or socks5://host:port (blank = direct connect)"
+                value={network?.proxy ?? ""}
+                disabled={busy || restarting || savingNetwork || !network}
+                aria-invalid={!!networkError}
+                onChange={(e) =>
+                  network &&
+                  setNetwork({
+                    proxy: e.target.value,
+                  })
+                }
+              />
+              <Button
+                type="button"
+                onClick={() => void saveNetwork()}
+                disabled={!network || savingNetwork || checking || busy || restarting}
+              >
+                {savingNetwork ? "Saving…" : "Save"}
+              </Button>
+            </div>
+            <FieldDescription className="text-xs">
+              Independent egress proxy, only used for checking versions and downloading updates, supports HTTP / HTTPS / SOCKS5. Direct connect after saving blank; does not affect tasks, web search, or LLM proxy.
+            </FieldDescription>
+            {networkDirty && <p className="text-xs text-muted-foreground">Changes not yet saved, will automatically check for updates after saving.</p>}
+            {networkError && (
+              <p role="alert" className="text-xs text-destructive">
+                {networkError}
+              </p>
+            )}
+          </Field>
+        </FieldGroup>
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <span className="text-muted-foreground">Current version</span>
           <Badge variant="secondary" className="font-mono">
@@ -222,7 +310,7 @@ export function UpdateCard() {
               rel="noreferrer"
               className="inline-flex items-center gap-1 text-xs text-muted-foreground underline-offset-4 hover:underline"
             >
-              Release notes <ExternalLinkIcon className="size-3" />
+              Changelog <ExternalLinkIcon className="size-3" />
             </a>
           )}
         </div>
@@ -237,7 +325,8 @@ export function UpdateCard() {
         {info?.error && (
           <p className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 p-2 text-xs text-destructive">
             <TriangleAlertIcon className="mt-0.5 size-3.5 shrink-0" />
-            Unable to connect to GitHub: {info.error}. You can configure a global proxy above and try again.
+            Unable to connect to GitHub: {info.error}
+            {" "}Configure update proxy or switch to direct connect and retry.
           </p>
         )}
 
@@ -246,30 +335,36 @@ export function UpdateCard() {
         {info?.has_update && info.asset_available === false && (
           <p className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 p-2 text-xs text-destructive">
             <TriangleAlertIcon className="mt-0.5 size-3.5 shrink-0" />
-            {info.latest} does not provide a release package for {info.os}/{info.arch} (missing {info.asset}); automatic update is unavailable.
+            {info.latest} does not provide a release package for {info.os}/{info.arch} (missing {info.asset}), cannot auto-update.
           </p>
         )}
 
         {info?.has_update && info.asset_available !== false && (
-          <p className="text-xs text-muted-foreground">
-            Will download <span className="font-mono">{info.asset}</span>
-            {info.size ? ` (${humanSize(info.size)})` : ""}, verify SHA256, and run a smoke test before replacing the binary. Keeps the current version automatically on failure.
+            <p className="text-xs text-muted-foreground">
+              Will download <span className="font-mono">{info.asset}</span>
+              {info.size ? ` (${humanSize(info.size)})` : ""}, will replace after SHA256 verification and smoke test, failure automatically keeps current version.
           </p>
         )}
 
         {info && !info.has_update && info.comparable && !info.error && (
           <p className="flex items-center gap-2 text-xs text-muted-foreground">
             <CheckCircle2Icon className="size-3.5 text-emerald-600" />
-            You are on the latest version.
+            Already on the latest version.
           </p>
         )}
 
         {info?.mode === "docker" && info.has_update && (
-          <p className="text-xs text-muted-foreground">
-            Updating inside Docker only replaces the binary itself, not toolchains in the image such as playwright or nmap, and recreating the container with
-            <span className="font-mono"> docker compose up -d </span>
-            will revert to the image&apos;s bundled version. To upgrade the full image, run
-            <span className="font-mono"> docker compose pull vmt23 &amp;&amp; docker compose up -d vmt23</span>.
+            <p className="text-xs text-muted-foreground">
+              Docker updates only replace the program itself, do not update playwright / nmap etc. toolchains in the image, and
+              <span className="font-mono"> docker compose up -d </span>
+              after container rebuild reverts to image's bundled version. To upgrade the image together, run
+              <span className="font-mono"> docker compose pull CAUTIOUSMEMORY &amp;&amp; docker compose up -d CAUTIOUSMEMORY</span>。
+          </p>
+        )}
+
+        {progress?.phase === "failed" && (
+          <p role="alert" className="text-xs text-destructive">
+            Update failed: {progress.error || progress.message}
           </p>
         )}
 
@@ -277,34 +372,49 @@ export function UpdateCard() {
           <div className="space-y-1.5">
             <Progress value={pct} className={downloading ? undefined : "animate-pulse"} />
             <p className="text-xs text-muted-foreground">
-              {restarting ? "Restarting and applying new version, please wait (page will reload automatically)…" : progress?.message}
+              {restarting ? "Restarting and applying new version, please wait (page will auto-refresh)…" : progress?.message}
             </p>
           </div>
         )}
 
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" size="sm" onClick={() => check(false)} disabled={checking || busy || restarting}>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => check(false)}
+            disabled={checking || busy || restarting || networkDirty || savingNetwork || !network}
+          >
             <RefreshCwIcon className={checking ? "size-4 animate-spin" : "size-4"} />
-            Check for Updates
+            Check for updates
           </Button>
           <Button
             size="sm"
             onClick={doUpdate}
-            disabled={busy || restarting || !info?.has_update || info?.asset_available === false}
+            disabled={
+              checking ||
+              networkDirty ||
+              savingNetwork ||
+              !network ||
+              busy ||
+              restarting ||
+              !!info?.error ||
+              !info?.has_update ||
+              info?.asset_available === false
+            }
           >
             <DownloadIcon className="size-4" />
-            {info?.has_update ? `Update to ${info.latest}` : "Update Now"}
+            {info?.has_update ? `Update to ${info.latest}` : "Update now"}
           </Button>
           {info?.has_backup && (
             <Button variant="ghost" size="sm" onClick={doRollback} disabled={busy || restarting}>
               <RotateCcwIcon className="size-4" />
-              Roll Back to Previous Version
+              Roll back to previous version
             </Button>
           )}
         </div>
 
-        <p className="text-xs text-muted-foreground">
-          One-click update relies on the wrapper script to restart the process. Please start VMT-23 via <span className="font-mono">start.sh</span> (<span className="font-mono">start.bat</span> on Windows); if you run the vmt-23 binary directly, it will not restart automatically after exiting.
+          <p className="text-xs text-muted-foreground">
+            One-click update relies on the guardian script to restart the program. Please start CAUTIOUSMEMORY via <span className="font-mono">start.sh</span> (Windows: <span className="font-mono">start.bat</span>); running CAUTIOUSMEMORY directly, the program won't be automatically restarted after exit.
         </p>
       </CardContent>
     </Card>

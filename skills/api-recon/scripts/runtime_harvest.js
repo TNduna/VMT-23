@@ -2,8 +2,8 @@
 /*
  * runtime_harvest.js <config.json>
  *
- * Reference template — Not a universal final product. Customize config.json and script logic before execution:
- *   cookies/localStorage, neutralize fields, stubs schema, loginUrlPattern, apiPattern
+ * Reference template — not a general-purpose artifact. Before execution, adjust config.json and script logic per target site:
+ *   cookies/localStorage, neutralize fields, stubs structure, loginUrlPattern, apiPattern
  *
  * Drives a headless browser through an authorized SPA to capture the live API
  * surface (method + url + body) by defeating three client-side gates:

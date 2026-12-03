@@ -13,8 +13,8 @@ import (
 	actool "github.com/Autumn-27/norma/tool"
 )
 
-// assetInterceptCandidates extracts domain/IP/URL candidate strings from an asset item for interception matching.
-// Splits host from URLs so URL-only service/endpoint assets match domain/IP rules.
+// assetInterceptCandidates extracts domain/IP/URL candidate strings from an asset input item for intercept matching.
+// URL host is split out so "URL-only" service/endpoint assets can also be matched by domain/IP rules.
 func assetInterceptCandidates(item assetInputItem) (domains, ips, urls []string) {
 	add := func(dst *[]string, s string) {
 		if s = strings.TrimSpace(s); s != "" {
@@ -42,7 +42,7 @@ func assetInterceptCandidates(item assetInputItem) (domains, ips, urls []string)
 	return domains, ips, urls
 }
 
-// assetInputLabel returns a short label of an asset item for interception notification messages.
+// assetInputLabel returns a short label for an asset input item, used in intercept messages.
 func assetInputLabel(item assetInputItem) string {
 	typ := strings.TrimSpace(item.Type)
 	var target string
@@ -122,87 +122,87 @@ type assetInputItem struct {
 func (t *ToolSet) insertAssets() actool.CoreTool {
 	return writeTool(
 		"insert_assets",
-		"Batch register newly discovered assets, allowing multiple types in one call (see type enum).\n"+
-			"Required fields by type: root_domain->domain; ip->ip (IPv4/IPv6, not hostname); subdomain->domain; app->app_name; service(HTTP)->url; service(non-HTTP)->service_name+port; endpoint->url+method.\n"+
-			"auth/technologies/params are appended and merged without overwriting existing values.\n"+
-			"Returns: {results:[{index,id,type}], errors:[{index,error}]}",
+		"bulk register newly discovered assets, multiple types allowed in one call (see type enum).\n"+
+			"required fields per type: root_domain→domain; ip→ip (must be IPv4/IPv6, not hostname); subdomain→domain; app→app_name; service(HTTP)→url; service(non-HTTP)→service_name+port (ip/domain at least one); endpoint→url+method. other fields per their descriptions.\n"+
+			"auth/technologies/params are append-merge, don't overwrite existing.\n"+
+			"returns: {results:[{index,id,type}], errors:[{index,error}]}",
 		obj(map[string]any{
-			// task_id is not exposed to model: worker task association is assigned authoritatively by program via SetTaskID.
+			// task_id not exposed to model: worker's task ownership assigned by program via SetTaskID (see handler).
 			"assets": map[string]any{
 				"type":        "array",
-				"description": "Asset array, each element corresponding to one asset record",
+				"description": "asset array, each element is one asset record",
 				"items": obj(map[string]any{
 					"type": map[string]any{
 						"type":        "string",
 						"enum":        []string{"root_domain", "ip", "subdomain", "app", "service", "endpoint"},
-						"description": "Asset type",
+						"description": "asset type",
 					},
 					// root_domain / subdomain
-					"domain":      str("Root domain or subdomain (required for root_domain/subdomain)"),
-					"icp":         str("ICP registration number (optional)"),
-					"record_type": str("DNS record type: A/AAAA/CNAME/MX etc. (optional for subdomain)"),
+					"domain":      str("root domain or subdomain (required for root_domain/subdomain)"),
+					"icp":         str("ICP record number (optional)"),
+					"record_type": str("DNS record type: A/AAAA/CNAME/MX etc. (subdomain optional)"),
 					"record_value": map[string]any{
 						"type":        "array",
 						"items":       map[string]any{"type": "string"},
-						"description": "DNS resolved value list (optional for subdomain, e.g. [\"1.2.3.4\",\"2.3.4.5\"])",
+						"description": "DNS record value list (subdomain optional, e.g. [\"1.2.3.4\",\"2.3.4.5\"])",
 					},
 					// ip
-					"ip": str("IP address, must be IPv4/IPv6, not a hostname (use domain for hostnames); required for ip type; optional for service/endpoint to associate IP"),
+					"ip": str("IP address, must be IPv4/IPv6, not hostname (use type=subdomain domain for hostname); required for ip type; service/endpoint types optional, for IP association"),
 					"bound_domains": map[string]any{
 						"type":        "array",
 						"items":       map[string]any{"type": "string"},
-						"description": "Domains bound to this IP (optional for ip type)",
+						"description": "domains bound to this IP (ip type optional)",
 					},
 					"open_ports": map[string]any{
 						"type":        "array",
-						"description": "Open port list (optional for ip type)",
+						"description": "open port list (ip type optional)",
 						"items": obj(map[string]any{
-							"port":    intp("Port number"),
-							"service": str("Service name, e.g. http/ssh/mysql (optional)"),
+							"port":    intp("port number"),
+							"service": str("service name, e.g. http/ssh/mysql etc. (optional)"),
 						}, "port"),
 					},
 					// app
-					"app_name":    str("Application name (required for app type)"),
-					"bundle_id":   str("Bundle ID (optional for app type)"),
-					"category":    str("Application category (optional)"),
-					"description": str("Application description (optional)"),
-					"app_icp":     str("Application ICP registration (optional)"),
-					"company_id":  intp("Associated company ID (optional for app type; returned by add_company_scope)"),
+					"app_name":    str("app name (required for app type)"),
+					"bundle_id":   str("bundle ID (app type optional)"),
+					"category":    str("app category (optional)"),
+					"description": str("app description (optional)"),
+					"app_icp":     str("app ICP record (optional)"),
+					"company_id":  intp("owning company id (app type optional; app can't auto-attribute via scope, must specify explicitly. id from add_company_scope)"),
 					// service (http)
-					"url":         str("Full URL including protocol and port (required for HTTP service; service_type automatically set to http)"),
+					"url":         str("full URL with protocol and port (HTTP service required; service_type auto-set to http)"),
 					"status_code": intp("HTTP response status code, e.g. 200/301/403/404 (optional)"),
 					"content_length": map[string]any{
 						"type":        "integer",
 						"description": "HTTP response body byte count (optional)",
 					},
-					"page_title":   str("Page <title> text (optional)"),
-					"favicon_mmh3": str("Favicon MMH3 hash (optional)"),
+					"page_title":   str("page <title> content (optional)"),
+					"favicon_mmh3": str("favicon MMH3 hash (optional)"),
 					"technologies": map[string]any{
 						"type":        "array",
 						"items":       map[string]any{"type": "string"},
-						"description": "Fingerprint/technology stack list, e.g. [\"Nginx\",\"Vue\",\"Bootstrap\"] (optional)",
+						"description": "fingerprint/tech stack list, e.g. [\"Nginx\",\"Vue\",\"Bootstrap\"] (optional)",
 					},
 					"auth": map[string]any{
 						"type":        "array",
-						"description": "Discovered credential list, each containing type/username/password (optional, appended without overwriting)",
+						"description": "discovered auth info list, each with type/username/password etc. (optional, append not overwrite)",
 						"items":       map[string]any{"type": "object"},
 					},
 					// service (other, non-HTTP)
-					"service_name": str("Service name, e.g. ssh/mysql/redis (required for non-HTTP service)"),
-					"port":         intp("Port number (required for non-HTTP service)"),
+					"service_name": str("service name, e.g. ssh/mysql/redis (required for non-HTTP service)"),
+					"port":         intp("port number (required for non-HTTP service)"),
 					// endpoint
-					"method": str("HTTP method: GET/POST/PUT/PATCH/DELETE etc. (required for endpoint)"),
+					"method": str("HTTP method: GET/POST/PUT/PATCH/DELETE etc. (endpoint required)"),
 					"params": map[string]any{
 						"type":        "array",
-						"description": "Request parameter list, each containing location(query/body/header/path)/name/value/type (optional, appended without overwriting)",
+						"description": "list of request parameters, each with location (query/body/header/path)/name/value/type (optional, appended without overwriting)",
 						"items":       map[string]any{"type": "object"},
 					},
 				}, "type"),
 			},
 		}, "assets"),
-		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
+		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 			if t.as == nil {
-				return actool.Errorf("insert_assets not enabled: AssetStore not initialized"), nil
+				return actool.Errorf("insert_assets is not enabled: AssetStore is not initialized"), nil
 			}
 			var a struct {
 				Assets []assetInputItem `json:"assets"`
@@ -210,8 +210,8 @@ func (t *ToolSet) insertAssets() actool.CoreTool {
 			if err := json.Unmarshal(in, &a); err != nil {
 				return actool.Errorf("invalid input: " + err.Error()), nil
 			}
-			// task_id is authoritatively assigned by program (worker: SetTaskID), not accepted from model input.
-			// Callers without task context (auto/pentest/chat) have t.taskID=0.
+			// task_id is assigned authoritatively by the program (worker: SetTaskID) and is not accepted from model input,
+			// to avoid assets being left unassigned or assigned to the wrong task when the model omits or mis-passes it. Callers without task context (auto/pentest/chat) have t.taskID == 0.
 			taskID := t.taskID
 
 			type result struct {
@@ -227,8 +227,8 @@ func (t *ToolSet) insertAssets() actool.CoreTool {
 			var results []result
 			var errs []errEntry
 
-			// Load asset gate rules in one batch; on read failure skip gate (does not block insert).
-			// Block rules = global + task-level block; allow rules = task-level allow.
+			// Load asset gate rules once; if loading fails, skip evaluation (do not block insertion).
+			// Block rules = global union task-level block rules; allow rules = task-level allow rules.
 			blockRules, _ := t.as.ListAssetInterceptRules()
 			var allowRules []db.AssetInterceptRule
 			if t.taskID > 0 {
@@ -239,12 +239,12 @@ func (t *ToolSet) insertAssets() actool.CoreTool {
 			}
 
 			for i, item := range a.Assets {
-				// Asset gate: block checked before allow; rejected assets are forbidden from insertion.
+				// Asset gate: block first, then allow. Rejected assets must not be inserted (skip Upsert and all subsequent side effects).
 				domains, ips, urls := assetInterceptCandidates(item)
 				if d := db.EvaluateAssetGate(blockRules, allowRules, domains, ips, urls); !d.Allowed {
 					errs = append(errs, errEntry{
 						Index: i,
-						Error: fmt.Sprintf("asset %s %s, insertion forbidden", assetInputLabel(item), d.Reason),
+						Error: fmt.Sprintf("asset %s %s, insertion is not allowed", assetInputLabel(item), d.Reason),
 					})
 					continue
 				}
@@ -337,6 +337,15 @@ func (t *ToolSet) insertAssets() actool.CoreTool {
 					errs = append(errs, errEntry{Index: i, Error: err.Error()})
 					continue
 				}
+				if intelligenceEnabled() && typ == "service" && taskID > 0 {
+					for _, auth := range item.Auth {
+						raw, _ := json.Marshal(auth)
+						input := db.IntelligenceInput{Kind: "credential", Title: fmt.Sprintf("authentication info for service #%d", id), Content: string(raw), Evidence: fmt.Sprintf("reported via insert_assets, service asset #%d, source intent #%d", id, t.ownerNode), Confidence: "observed", Status: "unverified", AssetIDs: []int64{id}}
+						if _, err := t.saveIntelligence(ctx, 0, input); err != nil {
+							errs = append(errs, errEntry{Index: i, Error: "asset saved, but credential intelligence was not saved: " + err.Error()})
+						}
+					}
+				}
 				results = append(results, result{Index: i, ID: id, Type: typ})
 				t.writes.Assets++
 				t.anchorOwner(id)
@@ -346,14 +355,16 @@ func (t *ToolSet) insertAssets() actool.CoreTool {
 						nodeID := t.ownerNode
 						sourceNodeID = &nodeID
 					}
-					summary := "Registered by agent via insert_assets"
+					summary := "registered by agent via insert_assets"
 					if t.ownerNode > 0 {
-						summary = fmt.Sprintf("Registered by worker intent #%d via insert_assets", t.ownerNode)
+						summary = fmt.Sprintf("registered by worker intent #%d via insert_assets", t.ownerNode)
 					}
 					_ = t.as.SetTaskAssetSource(taskID, id, "agent", summary, sourceNodeID)
 				}
-				// Auto-scope (source='auto'): add conservative scope for items explicitly inserted by worker.
-				// task_scope defines task boundary; taskID=0 is a no-op.
+				// Automatically add to test scope (source='auto'): only for this top-level item explicitly inserted by the worker,
+				// add a conservative scope based on its type. Assets derived as side effects do not pass through here, so the scope is not expanded blindly. No-op when taskID == 0.
+				// Independent of the coverage toggle: task_scope is the task's scope boundary (the filter baseline for list/query operations),
+				// while the coverage toggle only controls whether it is used as the denominator for metrics, not whether the scope itself is accumulated.
 				{
 					svcIP := item.ServiceIP
 					if svcIP == "" {
@@ -375,20 +386,20 @@ func (t *ToolSet) insertAssets() actool.CoreTool {
 func (t *ToolSet) addCompanyScope() actool.CoreTool {
 	return writeTool(
 		"add_company_scope",
-		"Add domain/IP/CIDR/ICP/keyword to a company asset scope — domains, networks and ICP automatically claim matching assets.\n"+
-			"Company name is unique: created if absent, reused if existing.\n"+
-			"scope is one per line, auto-classified: root domain / URL / IP / CIDR / ICP / keyword.\n"+
-			"Provide reason for attribution (whois/cert/ASN etc.).\n"+
-			"Guardrail: rejects bare TLDs and overly broad subnets (IPv4 /16-/32, IPv6 /32-/128).",
+		"Add domains/IPs/CIDRs/ICP filings/enterprise keywords to a company's [asset scope] - domains, networks, and ICP filings will automatically claim matching assets; keywords are only provided to the Agent as scope hints.\n"+
+			"Company names are unique: if company does not exist it is created, if it already exists it is reused (only the scope is merged in).\n"+
+			"One scope entry per line; the system auto-detects: root domain / URL / single IP / CIDR range / ICP filing / enterprise keyword.\n"+
+			"You must provide reason to explain the ownership basis (whois/certificate/ASN, etc.).\n"+
+			"Guardrails: bare TLDs and overly broad ranges are rejected (IPv4 prefix must be /16-/32, IPv6 prefix must be /32-/128); invalid lines are skipped and returned in errors.",
 		obj(map[string]any{
-			"company": str("Company name (created if absent, reused if existing; unique)"),
-			"scope":   str("Asset scope, one per line: domain / URL / IP / CIDR / ICP / keyword"),
-			"reason":  str("Attribution justification (evidence/source), required"),
-			"logo":    str("Company logo URL (optional, effective only on create)"),
+			"company": str("company name (created if missing, reused if it exists; names are unique)"),
+			"scope":   str("asset scope, one entry per line: domain / URL / IP / CIDR / ICP filing / enterprise keyword"),
+			"reason":  str("ownership basis (evidence/source), required"),
+			"logo":    str("company logo URL (optional; only used when creating a new company)"),
 		}, "company", "scope"),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			if t.cs == nil {
-				return actool.Errorf("add_company_scope not enabled: CompanyStore not initialized"), nil
+				return actool.Errorf("add_company_scope is not enabled: CompanyStore is not initialized"), nil
 			}
 			var a struct {
 				Company string `json:"company"`
@@ -400,11 +411,11 @@ func (t *ToolSet) addCompanyScope() actool.CoreTool {
 				return actool.Errorf(err.Error()), nil
 			}
 			if strings.TrimSpace(a.Company) == "" {
-				return actool.Errorf("company cannot be empty"), nil
+				return actool.Errorf("company must not be empty"), nil
 			}
 			companyID, _, err := t.cs.UpsertCompany(a.Company, a.Logo)
 			if err != nil {
-				return actool.Errorf("create/get company failed: " + err.Error()), nil
+				return actool.Errorf("failed to create/get company: " + err.Error()), nil
 			}
 			lines := splitLines(a.Scope)
 			added, skipped, invalid, errMsgs := t.cs.AddScope(companyID, lines, a.Reason)
@@ -429,23 +440,23 @@ func (t *ToolSet) addCompanyScope() actool.CoreTool {
 func (t *ToolSet) addTaskScope() actool.CoreTool {
 	return writeTool(
 		"add_task_scope",
-		"Add testing scope to this task — defining authorized boundaries and asset coverage denominator.\n"+
-			"Supported kinds: company (all assets under company) / root_domain (entire root domain) / subdomain / ip / cidr / icp / keyword.\n"+
-			"worker auto-scopes exact subdomains as it touches them; this tool is for proactive expansion.\n"+
-			"value: company name or id; root_domain/subdomain domain; ip/cidr IP or subnet; icp/keyword registration number or keyword.\n"+
-			"Provide reason for auditability. Multiple items use entries array.",
+		"Add test scope to [this task] - this is the authorization boundary for this task and the denominator for asset test coverage.\n"+
+			"Supported kinds: company (all assets under a company name) / root_domain (entire root domain, including all subdomains) / subdomain (a single exact subdomain) / ip / cidr / icp / keyword.\n"+
+			"Note: hosts encountered one by one by workers are [automatically] added to scope by the system (exact subdomain); this tool is for [deliberately widening] scope - adding an entire root domain/company, or adding a specific subdomain/IP.\n"+
+			"value: for company pass the company name or id (the company must already exist); for root_domain/subdomain pass a domain; for ip/cidr pass an IP or range; for icp/keyword pass a filing number or enterprise keyword.\n"+
+			"You must provide reason to explain the basis (auditable). Use the entries array for multiple items.",
 		obj(map[string]any{
 			"entries": map[string]any{"type": "array", "description": "Batch: [{kind, value}]. kind in company/root_domain/subdomain/ip/cidr/icp/keyword.", "items": map[string]any{"type": "object"}},
-			"kind":    str("[Single] company / root_domain / subdomain / ip / cidr / icp / keyword"),
-			"value":   str("[Single] Company name or id / domain / IP / CIDR / ICP / keyword"),
-			"reason":  str("Inclusion justification (for audit), required"),
+			"kind":    str("[single] company / root_domain / subdomain / ip / cidr / icp / keyword"),
+			"value":   str("[single] company name or id / domain / IP / CIDR / ICP / keyword"),
+			"reason":  str("basis for adding (for audit), required"),
 		}),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			if t.as == nil {
-				return actool.Errorf("add_task_scope not enabled: AssetStore not initialized"), nil
+				return actool.Errorf("add_task_scope is not enabled: AssetStore is not initialized"), nil
 			}
 			if t.taskID <= 0 {
-				return actool.Errorf("add_task_scope requires task context (currently no task)"), nil
+				return actool.Errorf("add_task_scope requires task context (no current task)"), nil
 			}
 			type scopeEntry struct {
 				Kind  string `json:"kind"`
@@ -453,7 +464,7 @@ func (t *ToolSet) addTaskScope() actool.CoreTool {
 			}
 			var a struct {
 				Entries    []scopeEntry `json:"entries"`
-				scopeEntry              // Single mode
+				scopeEntry              // single-entry mode
 				Reason     string       `json:"reason"`
 			}
 			_ = json.Unmarshal(in, &a)
@@ -485,17 +496,17 @@ func (t *ToolSet) addTaskScope() actool.CoreTool {
 func (t *ToolSet) listUntestedAssets() actool.CoreTool {
 	return readTool(
 		"list_untested_assets",
-		"Query assets within task testing scope not yet covered by fact anchors.\n"+
-			"Filter by asset type: root_domain/subdomain/service/app/endpoint/ip.\n"+
-			"Pagination: page starts from 1, page_size defaults to 10. Returns {assets:[{id,type,label}], total, page, page_size}.",
+		"Query assets within the scope of [this task and directly associated tasks] that are not yet covered by fact anchors (associated scope is read-only for you to judge whether additional testing is needed; it does not decide for you).\n"+
+			"Optionally filter by asset type: root_domain/subdomain/service/app/endpoint/ip.\n"+
+			"Pagination: page starts at 1, page_size defaults to 10. Returns {assets:[{id,type,label}], total, page, page_size}. Only available in task context.",
 		obj(map[string]any{
-			"type":      str("Asset type filter (optional): root_domain/subdomain/service/app/endpoint/ip"),
-			"page":      intp("Page number, starts from 1 (default 1)"),
-			"page_size": intp("Page size (default 10)"),
+			"type":      str("asset type filter (optional): root_domain/subdomain/service/app/endpoint/ip"),
+			"page":      intp("page number, starting at 1 (default 1)"),
+			"page_size": intp("items per page (default 10)"),
 		}),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			if t.as == nil {
-				return actool.Errorf("list_untested_assets not enabled: AssetStore not initialized"), nil
+				return actool.Errorf("list_untested_assets is not enabled: AssetStore is not initialized"), nil
 			}
 			if t.taskID <= 0 || t.ts == nil {
 				return actool.Errorf("list_untested_assets requires task context"), nil
@@ -528,22 +539,22 @@ func (t *ToolSet) listUntestedAssets() actool.CoreTool {
 func (t *ToolSet) listAssets() actool.CoreTool {
 	return readTool(
 		"list_assets",
-		"Query asset repository: DSL expression search or direct fetch by id/ids; paginated. Returns scoped assets.\n"+
-			"DSL: field=value fuzzy (ILIKE) | field==value exact | field!=value exclude | numeric > >= < <= | bare word = full-text; AND/OR grouped with parentheses. Asset type uses independent type parameter, not in DSL.\n"+
-			"When id/ids omitted, dsl must be non-empty (unconditional dump disallowed).\n"+
-			"Available fields: domain, root_domain, ip, url, page_title, icp, service_name, app_name, method, service_type, record_type, technology, port, status_code, company_id.\n"+
+		"Query the asset store: search with a DSL expression, or fetch directly by id/ids; pagination supported. By default only assets of this task and directly associated tasks are returned; global assets can be queried after the user enables \"Share global assets\".\n"+
+			"DSL: field=value fuzzy (ILIKE) | field==value exact | field!=value exclude | numeric fields support > >= < <= | bare term = full-text fuzzy; combine with AND/OR (AND has higher precedence), parentheses for grouping. Asset type uses the separate type parameter, not the DSL.\n"+
+			"When id/ids are not provided, dsl must be non-empty (unconditional full scans are not allowed).\n"+
+			"Available fields: domain (root/sub/service domain), root_domain, ip, url, page_title, icp, service_name, app_name, method (e.g. GET/POST), service_type (http|other), record_type (e.g. A/CNAME), technology (array, = fuzzy == exact), port/status_code/company_id (integers).\n"+
 			"Examples: status_code>=400 AND technology=shiro ; (port==80 OR port==443) AND technology=nginx",
 		obj(map[string]any{
-			"dsl":    str(`DSL query expression (see tool description for syntax/fields). Required if id/ids omitted.`),
-			"type":   str("Asset type filter: root_domain|ip|subdomain|app|service|endpoint (independent field, combines with dsl)"),
-			"id":     intp("Fetch directly by single asset ID (optional, mutually exclusive with dsl/type)"),
-			"ids":    map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "Fetch directly by multiple asset IDs (optional, mutually exclusive with dsl/type)"},
-			"limit":  intp("Return limit, default 10 (optional)"),
-			"offset": intp("Pagination offset, default 0 (optional)"),
+			"dsl":    str(`DSL query expression (see tool description for syntax/fields). Required when id/ids are not provided.`),
+			"type":   str("asset type filter: root_domain|ip|subdomain|app|service|endpoint (separate field, can be combined with dsl; type alone is not sufficient, dsl is still required)"),
+			"id":     intp("fetch directly by a single asset id (optional, mutually exclusive with dsl/type)"),
+			"ids":    map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "fetch directly by multiple asset ids (optional, mutually exclusive with dsl/type)"},
+			"limit":  intp("maximum results to return, default 10 (optional)"),
+			"offset": intp("pagination offset, default 0 (optional)"),
 		}),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			if t.as == nil {
-				return actool.Errorf("list_assets not enabled: AssetStore not initialized"), nil
+				return actool.Errorf("list_assets is not enabled: AssetStore is not initialized"), nil
 			}
 			var a struct {
 				DSL    string  `json:"dsl"`
@@ -568,7 +579,7 @@ func (t *ToolSet) listAssets() actool.CoreTool {
 			case a.DSL != "":
 				assets, err = t.as.QueryDSLInScope(a.DSL, a.Type, t.taskID, a.Limit, a.Offset)
 			default:
-				return actool.Errorf("dsl cannot be empty when id/ids is omitted: unconditional query of all assets is not permitted"), nil
+				return actool.Errorf("dsl must not be empty when id/ids are not provided: unconditional queries for all assets are not allowed, please provide query conditions"), nil
 			}
 			if err != nil {
 				return actool.Errorf("DSL error: " + err.Error()), nil
@@ -585,23 +596,23 @@ func (t *ToolSet) listAssets() actool.CoreTool {
 func (t *ToolSet) listCompanies() actool.CoreTool {
 	return readTool(
 		"list_companies",
-		"List companies in the asset repository with their scope and asset counts. Used to inspect companies "+
-			"and obtain company_id (for insert_assets app association or list_assets filtering). "+
-			"Optional search filters by company name case-insensitively; empty returns all.",
+		"List [companies] visible to the current task with their asset scope and visible asset count; global companies can be queried after global asset sharing is enabled. Use this to see available companies and "+
+			"obtain company_id (for associating apps via insert_assets or filtering list_assets by company_id). "+
+			"Optionally filter by company name with a case-insensitive fuzzy search; leave empty to return all.",
 		obj(map[string]any{
-			"search": str("Fuzzy filter by company name (optional, case-insensitive); empty returns all"),
+			"search": str("fuzzy filter by company name (optional, case-insensitive); leave empty to return all"),
 		}),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			if t.cs == nil {
-				return actool.Errorf("list_companies not enabled: CompanyStore not initialized"), nil
+				return actool.Errorf("list_companies is not enabled: CompanyStore is not initialized"), nil
 			}
 			var a struct {
 				Search string `json:"search"`
 			}
 			_ = json.Unmarshal(in, &a)
-			cos, err := t.cs.ListCompanies()
+			cos, err := t.cs.ListCompaniesForTask(t.taskID)
 			if err != nil {
-				return actool.Errorf("query companies failed: " + err.Error()), nil
+				return actool.Errorf("failed to query companies: " + err.Error()), nil
 			}
 			q := strings.ToLower(strings.TrimSpace(a.Search))
 			type companyOut struct {
@@ -641,19 +652,20 @@ func splitLines(s string) []string {
 // WorkerTools returns the tool set for a work agent.
 func (t *ToolSet) WorkerTools() []actool.CoreTool {
 	return []actool.CoreTool{
-		// list_findings retained: check confirmed findings before reporting to avoid duplicate reports.
+		// list_findings is kept: check confirmed findings for this task before reporting to avoid duplicate reports.
 		t.listFindings(),
-		t.addFinding(), t.recordFact(),
+		t.addFinding(), t.recordFact(), t.recordIntelligence(),
 		// asset management (handlers guard nil store internally)。
-		// add_company_scope not given to worker: defining scope belongs to planner/Auto, worker only executes.
+		// add_company_scope is not given to workers: defining company asset scope is the responsibility of planning/control/Auto; workers only perform exploration.
 		t.insertAssets(), t.listAssets(),
-		// Cross-work review: worker can reuse observations from other work runs to avoid duplicate effort.
-		// search_all_worker_traces: global search across steps by keyword without knowing intent_id;
-		// get_worker_trace: inspect steps / search / fetch full output for a specific work run.
+		// Cross-work review: workers can also reuse observations from other work to avoid duplicate effort.
+		// search_all_worker_traces: search matching steps globally by keyword without knowing intent_id first;
+		// get_worker_trace: after identifying a specific work item, list steps/search in place/fetch full content.
 		t.searchAllWorkerTraces(), t.getWorkerTrace(),
-		// node_detail: query full node details given an intent/node ID.
+		// node_detail: once a worker has an intent_id/node id, it can query full details for that node (used with the review tools above).
 		t.nodeDetail(),
-		// Tools not exposed to worker: list_facts / list_companies / list_worker_traces (retained for planner/main).
+		// The following tools are still [not given] to workers and remain planner/main-only (reading context and cross-work review are planning responsibilities;
+		// workers only execute and write back for a single intent): list_facts / list_companies / list_worker_traces.
 	}
 }
 
@@ -663,17 +675,17 @@ func (t *ToolSet) MainAgentTools() []actool.CoreTool {
 		t.graphOverview(), t.listFindings(), t.listFacts(), t.nodeDetail(),
 		t.expandDigest(), // cold-digest §6.1
 		t.getWorkerOutput(), t.getWorkerTrace(), t.searchAllWorkerTraces(), t.addHint(), t.addIntent(),
-		// steer_work: human can inject steering instructions into a running work in real time.
+		// steer_work: allows a human to inject real-time corrective instructions into a running intent (work) without interrupting or losing progress.
 		t.steerWorkTool(),
-		// set_goals: human can add new objectives to the task at runtime.
+		// set_goals: allows a human to add a new final goal to this task at runtime (the planner re-evaluates achievement accordingly).
 		t.setGoals(),
-		// set_constraints: human can add/modify operational constraints (allow/deny) at runtime.
+		// set_constraints: allows a human to add/modify operation constraints (allow/deny) at runtime, constraining the exploration boundaries of planner/worker.
 		t.setConstraints(),
 		// asset management (handlers guard nil store internally)
 		t.insertAssets(), t.addCompanyScope(), t.listAssets(),
-		t.addFinding(), t.recordFact(),
+		t.addFinding(), t.recordFact(), t.recordIntelligence(),
 		t.addTaskScope(),
-		// list_untested_assets: query untested assets within task scope as needed.
+		// list_untested_assets: query untested assets in this task's scope on demand (by type + pagination) and decide on additional testing.
 		t.listUntestedAssets(),
 	}
 }
@@ -694,3 +706,4 @@ func (t *ToolSet) AllDomainTools() []actool.CoreTool {
 	}
 	return out
 }
+

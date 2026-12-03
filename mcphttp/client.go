@@ -247,7 +247,7 @@ func (c *Client) initialize(ctx context.Context) error {
 	if _, err := c.call(ctx, "initialize", map[string]any{
 		"protocolVersion": version,
 		"capabilities":    map[string]any{},
-		"clientInfo":      map[string]any{"name": "vmt-23", "version": "0.2"},
+		"clientInfo":      map[string]any{"name": "VMT-23", "version": "0.2"},
 	}); err != nil {
 		return err
 	}
@@ -315,10 +315,10 @@ func (c *Client) wrap(rt remoteTool) actool.CoreTool {
 			for _, blk := range res.Content {
 				text += blk.Text
 			}
-			// Consistent with built-in/custom tools: oversized output goes through Capture —
-			// truncated to the session's MaxOutputChars (default 30000), and when ToolOutputDir
-			// is configured, spilled in full to disk leaving only a head + pointer to avoid
-			// flooding the context with a huge MCP result.
+			// Consistent with built-in/custom tools: long output goes through Capture —
+			// truncate per-session MaxOutputChars (default 30000), spill full output to
+			// disk when ToolOutputDir is configured, leaving only head + pointer, to
+			// avoid blowing up context with entire MCP results.
 			return actool.Result{Content: []llm.ContentBlock{llm.TextBlock(actool.Capture(tc, text))}, IsError: res.IsError}, nil
 		},
 	})
@@ -577,3 +577,4 @@ func readSnippet(r io.Reader) string {
 	b, _ := io.ReadAll(io.LimitReader(r, 2048))
 	return strings.TrimSpace(string(b))
 }
+

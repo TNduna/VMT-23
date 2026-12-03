@@ -2,6 +2,7 @@
 
 import * as React from "react";
 
+import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -24,6 +25,7 @@ export function ChangePasswordDialog({
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
 }) {
+  const { t } = useTranslation();
   const [oldPassword, setOldPassword] = React.useState("");
   const [newPassword, setNewPassword] = React.useState("");
   const [confirmPassword, setConfirmPassword] = React.useState("");
@@ -41,21 +43,21 @@ export function ChangePasswordDialog({
   function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!oldPassword || !newPassword) {
-      toast.error("Please enter both your current password and a new password");
+      toast.error(t("account.password_required"));
       return;
     }
     if (newPassword !== confirmPassword) {
-      toast.error("New passwords do not match");
+      toast.error(t("account.password_mismatch"));
       return;
     }
     setSaving(true);
     api
       .changePassword(oldPassword, newPassword)
       .then(() => {
-        toast.success("Password changed");
+        toast.success(t("account.password_updated"));
         onOpenChange(false);
       })
-      .catch((err) => toast.error(`Failed to change password: ${(err as Error).message}`))
+      .catch((err) => toast.error(t("account.password_change_failed", { error: (err as Error).message })))
       .finally(() => setSaving(false));
   }
 
@@ -64,14 +66,12 @@ export function ChangePasswordDialog({
       <DialogContent className="sm:max-w-md">
         <form onSubmit={submit}>
           <DialogHeader>
-            <DialogTitle>Change Password</DialogTitle>
-            <DialogDescription>
-              The username is fixed as <b>VMT-23</b>. Enter your current password to verify; existing login tokens remain valid until they expire.
-            </DialogDescription>
+            <DialogTitle>{t("account.password_dialog_title")}</DialogTitle>
+            <DialogDescription>{t("account.password_dialog_description")}</DialogDescription>
           </DialogHeader>
           <div className="flex flex-col gap-3 py-4">
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="cp-old">Current Password</Label>
+              <Label htmlFor="cp-old">{t("account.current_password")}</Label>
               <Input
                 id="cp-old"
                 type="password"
@@ -82,7 +82,7 @@ export function ChangePasswordDialog({
               />
             </div>
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="cp-new">New Password</Label>
+              <Label htmlFor="cp-new">{t("account.new_password")}</Label>
               <Input
                 id="cp-new"
                 type="password"
@@ -93,7 +93,7 @@ export function ChangePasswordDialog({
               />
             </div>
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="cp-confirm">Confirm New Password</Label>
+              <Label htmlFor="cp-confirm">{t("account.confirm_new_password")}</Label>
               <Input
                 id="cp-confirm"
                 type="password"
@@ -106,10 +106,10 @@ export function ChangePasswordDialog({
           </div>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>
-              Cancel
+              {t("account.cancel")}
             </Button>
             <Button type="submit" disabled={saving}>
-              {saving ? "Saving…" : "Update Password"}
+              {saving ? t("account.saving") : t("account.confirm")}
             </Button>
           </DialogFooter>
         </form>

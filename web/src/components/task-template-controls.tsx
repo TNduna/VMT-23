@@ -4,6 +4,7 @@ import * as React from "react";
 
 import { LibraryIcon, PlusIcon, SaveIcon, Settings2Icon, Trash2Icon } from "lucide-react";
 import { toast } from "sonner";
+import { useTranslation } from "react-i18next";
 
 import { AssetInterceptRulesEditor } from "@/components/asset-intercept-rules-editor";
 import {
@@ -44,7 +45,7 @@ interface TemplateDraft {
   interceptRules: AssetInterceptRuleInput[];
 }
 
-// TemplateSeed holds the initial values passed from the task creation form when clicking "Save as Template".
+// TemplateSeed is the initial value brought from the creation form when "Save as Template".
 type TemplateSeed = Pick<TemplateDraft, "description" | "goal" | "categoryID" | "interceptRules">;
 
 interface TaskTemplateManagerProps {
@@ -84,6 +85,7 @@ function TaskTemplateManager({
   onUpdated,
   onDeleted,
 }: TaskTemplateManagerProps) {
+  const { t } = useTranslation();
   const [selectedID, setSelectedID] = React.useState<number | null>(null);
   const [draft, setDraft] = React.useState<TemplateDraft>(emptyDraft);
   const [saving, setSaving] = React.useState(false);
@@ -91,6 +93,22 @@ function TaskTemplateManager({
   const [deleting, setDeleting] = React.useState(false);
   const [categories, setCategories] = React.useState<TaskCategory[]>([]);
   const wasOpen = React.useRef(false);
+
+  const [managerOpen, setManagerOpen] = React.useState(false);
+  const [managerSeed, setManagerSeed] = React.useState<TemplateSeed | null>(null);
+
+  const upsertTemplate = (template: TaskTemplate) => {
+    const exists = templates.some((t) => t.id === template.id);
+    if (exists) {
+      onUpdated(template);
+    } else {
+      onCreated(template);
+    }
+  };
+
+  const deleteTemplate = (id: number) => {
+    onDeleted(id);
+  };
 
   React.useEffect(() => {
     if (!open) return;
@@ -151,7 +169,7 @@ function TaskTemplateManager({
         .filter((r) => r.pattern !== ""),
     };
     if (!input.name || !input.description || !input.goal) {
-      toast.error("Please fill in template name, description, and goal");
+      toast.error(t("template.fill_required"));
       return;
     }
     setSaving(true);
@@ -161,15 +179,15 @@ function TaskTemplateManager({
         onCreated(created);
         setSelectedID(created.id);
         setDraft(templateDraft(created));
-        toast.success("Template created");
+        toast.success(t("template.created"));
       } else {
         const updated = await api.updateTaskTemplate(selectedID, input);
         onUpdated(updated);
         setDraft(templateDraft(updated));
-        toast.success("Template updated");
+        toast.success(t("template.updated"));
       }
     } catch (error) {
-      toast.error(`Failed to save: ${(error as Error).message}`);
+      toast.error(`Save failed: ${(error as Error).message}`);
     } finally {
       setSaving(false);
     }
@@ -190,35 +208,35 @@ function TaskTemplateManager({
         startNew();
       }
       setDeleteOpen(false);
-      toast.success("Template deleted");
+      toast.success(t("template.deleted"));
     } catch (error) {
-      toast.error(`Failed to delete: ${(error as Error).message}`);
+      toast.error(`Delete failed: ${(error as Error).message}`);
     } finally {
       setDeleting(false);
     }
   }
 
-  let saveLabel = saving ? "Saving..." : "Save Changes";
-  if (!saving && selectedID == null) saveLabel = "Create Template";
+  let saveLabel = saving ? t("template.saving") : t("template.save_changes");
+  if (!saving && selectedID == null) saveLabel = t("template.create_template");
 
   return (
     <>
       <Sheet open={open} onOpenChange={onOpenChange}>
         <SheetContent className="grid h-full w-full! max-w-none! grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden p-0 sm:w-[48rem]! sm:max-w-[48rem]!">
           <SheetHeader className="border-b px-6 py-5">
-            <SheetTitle>Task Template Management</SheetTitle>
-            <SheetDescription>Templates store description, goal, category, and task-level block/allow rules; changes do not affect existing tasks.</SheetDescription>
+            <SheetTitle>{t("template.title")}</SheetTitle>
+            <SheetDescription>{t("template.description")}</SheetDescription>
           </SheetHeader>
           <div className="grid min-h-0 overflow-y-auto lg:grid-cols-[15rem_minmax(0,1fr)] lg:overflow-hidden">
             <div className="flex min-h-0 flex-col border-b p-3 lg:border-r lg:border-b-0">
               <Button type="button" variant="outline" className="w-full" onClick={startNew}>
                 <PlusIcon data-icon="inline-start" />
-                New Template
+                {t("template.new_template")}
               </Button>
               <ScrollArea className="mt-2 max-h-44 lg:max-h-none lg:flex-1">
                 <div className="flex flex-col gap-1 pr-2">
                   {templates.length === 0 && (
-                    <p className="px-2 py-6 text-center text-muted-foreground text-sm">No templates yet</p>
+                    <p className="px-2 py-6 text-center text-muted-foreground text-sm">{t("template.no_templates")}</p>
                   )}
                   {templates.map((template) => (
                     <button
@@ -240,37 +258,37 @@ function TaskTemplateManager({
             <ScrollArea className="min-h-0">
               <FieldGroup className="p-6">
                 <Field>
-                  <FieldLabel htmlFor="task-template-name">Template Name</FieldLabel>
+                  <FieldLabel htmlFor="task-template-name">{t("template.name_label")}</FieldLabel>
                   <Input
                     id="task-template-name"
                     value={draft.name}
                     maxLength={120}
-                    placeholder="e.g., External Web Pentest"
+                    placeholder={t("template.name_placeholder")}
                     onChange={(event) => updateDraft("name", event.target.value)}
                   />
                 </Field>
                 <Field>
-                  <FieldLabel htmlFor="task-template-description">Description</FieldLabel>
+                  <FieldLabel htmlFor="task-template-description">{t("template.desc_label")}</FieldLabel>
                   <Textarea
                     id="task-template-description"
                     className="min-h-28"
                     value={draft.description}
-                    placeholder="Target scope and background"
+                    placeholder={t("template.desc_placeholder")}
                     onChange={(event) => updateDraft("description", event.target.value)}
                   />
                 </Field>
                 <Field>
-                  <FieldLabel htmlFor="task-template-goal">Goal</FieldLabel>
+                  <FieldLabel htmlFor="task-template-goal">{t("template.goal_label")}</FieldLabel>
                   <Textarea
                     id="task-template-goal"
                     className="min-h-28"
                     value={draft.goal}
-                    placeholder="Objectives the task needs to achieve"
+                    placeholder={t("template.goal_placeholder")}
                     onChange={(event) => updateDraft("goal", event.target.value)}
                   />
                 </Field>
                 <Field>
-                  <FieldLabel htmlFor="task-template-category">Task Category</FieldLabel>
+                  <FieldLabel htmlFor="task-template-category">{t("template.category_label")}</FieldLabel>
                   <NativeSelect
                     id="task-template-category"
                     className="w-full"
@@ -279,24 +297,22 @@ function TaskTemplateManager({
                       patchDraft({ categoryID: event.target.value === "" ? null : Number(event.target.value) })
                     }
                   >
-                    <NativeSelectOption value="">Uncategorized</NativeSelectOption>
+                    <NativeSelectOption value="">{t("template.uncategorized")}</NativeSelectOption>
                     {categories.map((c) => (
                       <NativeSelectOption key={c.id} value={String(c.id)}>
                         {c.name}
                       </NativeSelectOption>
                     ))}
                   </NativeSelect>
-                  <FieldDescription>Pre-fills this category when the template is applied (can be changed).</FieldDescription>
+                  <FieldDescription>{t("template.category_desc")}</FieldDescription>
                 </Field>
                 <Field>
-                  <FieldLabel>Task-Level Block / Allow Rules</FieldLabel>
+                  <FieldLabel>{t("template.intercept_rules_label")}</FieldLabel>
                   <AssetInterceptRulesEditor
                     value={draft.interceptRules}
                     onChange={(rules) => patchDraft({ interceptRules: rules })}
                   />
-                  <FieldDescription>
-                    Pre-fills these task-level rules when the template is applied (block/allow, applies only to the new task, not globally).
-                  </FieldDescription>
+                  <FieldDescription>{t("template.intercept_rules_desc")}</FieldDescription>
                 </Field>
               </FieldGroup>
             </ScrollArea>
@@ -305,11 +321,11 @@ function TaskTemplateManager({
             {selectedID != null && (
               <Button type="button" variant="destructive" className="sm:mr-auto" onClick={() => setDeleteOpen(true)}>
                 <Trash2Icon data-icon="inline-start" />
-                Delete Template
+                {t("template.delete_template")}
               </Button>
             )}
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-              Close
+              {t("common.close")}
             </Button>
             <Button type="button" disabled={saving} onClick={() => void save()}>
               {saving ? <Spinner data-icon="inline-start" /> : <SaveIcon data-icon="inline-start" />}
@@ -321,11 +337,11 @@ function TaskTemplateManager({
       <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete template "{draft.name || "Unnamed Template"}"?</AlertDialogTitle>
-            <AlertDialogDescription>Tasks already created from this template will not be affected.</AlertDialogDescription>
+            <AlertDialogTitle>{t("template.delete_confirm", { name: draft.name || t("template.unnamed_template") })}</AlertDialogTitle>
+            <AlertDialogDescription>{t("template.delete_desc")}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={deleting}>Cancel</AlertDialogCancel>
+            <AlertDialogCancel disabled={deleting}>{t("common.cancel")}</AlertDialogCancel>
             <AlertDialogAction
               variant="destructive"
               disabled={deleting}
@@ -335,11 +351,20 @@ function TaskTemplateManager({
               }}
             >
               {deleting && <Spinner data-icon="inline-start" />}
-              {deleting ? "Deleting..." : "Delete"}
+              {deleting ? t("template.deleting") : t("common.delete")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      <TaskTemplateManager
+        open={managerOpen}
+        onOpenChange={setManagerOpen}
+        templates={templates}
+        seed={managerSeed}
+        onCreated={upsertTemplate}
+        onUpdated={upsertTemplate}
+        onDeleted={deleteTemplate}
+      />
     </>
   );
 }
@@ -365,6 +390,7 @@ export function TaskTemplateControls({
   onApply,
   portalContainer,
 }: TaskTemplateControlsProps) {
+  const { t } = useTranslation();
   const [templates, setTemplates] = React.useState<TaskTemplate[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [templateInputValue, setTemplateInputValue] = React.useState("");
@@ -378,7 +404,7 @@ export function TaskTemplateControls({
       setTemplates(await api.taskTemplates());
     } catch (error) {
       setTemplates([]);
-      toast.error(`Failed to load templates: ${(error as Error).message}`);
+      toast.error(`Load template failed: ${(error as Error).message}`);
     } finally {
       setLoading(false);
     }
@@ -433,18 +459,18 @@ export function TaskTemplateControls({
     if (selectedTemplateID === id) onSelectedTemplateIDChange(null);
   };
 
-  let pickerPlaceholder = loading ? "Loading templates..." : "No task templates";
-  if (!loading && templates.length > 0) pickerPlaceholder = "Search and select task template";
+  let pickerPlaceholder = loading ? t("template.loading_templates") : t("template.no_templates_available");
+  if (!loading && templates.length > 0) pickerPlaceholder = t("template.search_templates");
 
   return (
     <>
       <Field>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <FieldLabel htmlFor="task-template-picker">Task Template</FieldLabel>
+          <FieldLabel htmlFor="task-template-picker">{t("template.label")}</FieldLabel>
           <div className="flex flex-wrap gap-2">
             <Button type="button" variant="ghost" size="sm" onClick={() => openManager(null)}>
               <Settings2Icon data-icon="inline-start" />
-              Manage Templates
+              {t("template.manage_templates")}
             </Button>
             <Button
               type="button"
@@ -461,7 +487,7 @@ export function TaskTemplateControls({
               }
             >
               <SaveIcon data-icon="inline-start" />
-              Save as Template
+              {t("template.save_as_template")}
             </Button>
           </div>
         </div>
@@ -482,7 +508,7 @@ export function TaskTemplateControls({
             showClear
           />
           <ComboboxContent portalContainer={portalContainer}>
-            <ComboboxEmpty>No matching templates</ComboboxEmpty>
+            <ComboboxEmpty>{t("template.no_match")}</ComboboxEmpty>
             <ComboboxList>
               {(template) => (
                 <ComboboxItem key={template.id} value={template}>
@@ -498,7 +524,7 @@ export function TaskTemplateControls({
             </ComboboxList>
           </ComboboxContent>
         </Combobox>
-        <FieldDescription>Copies the template's description, goal, category, and task-level rules without keeping a live link.</FieldDescription>
+        <FieldDescription>{t("template.copy_desc")}</FieldDescription>
       </Field>
 
       <AlertDialog
@@ -511,27 +537,17 @@ export function TaskTemplateControls({
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Apply template "{pendingTemplate?.name}"?</AlertDialogTitle>
-            <AlertDialogDescription>The current description and goal will be overwritten by the template content.</AlertDialogDescription>
+            <AlertDialogTitle>{t("template.use_confirm", { name: pendingTemplate?.name })}</AlertDialogTitle>
+            <AlertDialogDescription>{t("template.use_desc")}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
             <AlertDialogAction onClick={() => pendingTemplate && applyTemplate(pendingTemplate)}>
-              Overwrite & Apply
+              {t("template.override_use")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-
-      <TaskTemplateManager
-        open={managerOpen}
-        onOpenChange={setManagerOpen}
-        templates={templates}
-        seed={managerSeed}
-        onCreated={upsertTemplate}
-        onUpdated={upsertTemplate}
-        onDeleted={deleteTemplate}
-      />
     </>
   );
 }

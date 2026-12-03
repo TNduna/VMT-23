@@ -3,6 +3,7 @@
 import * as React from "react";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
+import { useTranslation } from "react-i18next";
 import type { Activity, InterceptExecution } from "@/lib/types";
 
 // Resolve one exact persisted call, independently of transcript pagination.
@@ -34,12 +35,12 @@ export function useApprovalFocus({ taskId, conversationId }: { taskId?: string; 
             ? source.conversation_id !== conversationId
             : source.task_id !== taskId || source.conversation_id != null
         ) {
-          throw new Error("Approval source does not match the current session");
+          throw new Error("Approval source does not match current session");
         }
         setState({ id, source, loading: false });
       })
       .catch((e) => {
-        if (!cancelled) setState({ id, error: (e as Error).message || "Unable to locate original execution", loading: false });
+        if (!cancelled) setState({ id, error: (e as Error).message || "Cannot locate original execution", loading: false });
       });
     return () => {
       cancelled = true;
@@ -78,13 +79,13 @@ export function useApprovalHistory(
         const page = await loadPage(before);
         if (cancelled) return;
         if (!page.items.length || (before > 0 && page.items[0].seq >= before)) {
-          throw new Error("Matching tool call not found in session; the record may have been deleted");
+          throw new Error("Corresponding tool call not found in session, record may have been deleted");
         }
         mergePage(page);
         current = page.items;
         before = current[0].seq;
         if (!page.hasMore && !current.some((a) => a.seq === source.seq)) {
-          throw new Error("Matching tool call not found in session");
+          throw new Error("Corresponding tool call not found in session");
         }
       }
       if (!cancelled) setResult({ source });
@@ -109,6 +110,7 @@ export function ApprovalExecutionFocus({
   history: ReturnType<typeof useApprovalHistory>;
 }) {
   const { state } = focus;
+  const { t } = useTranslation();
   if (!state) return null;
   const error = state.error || history.error;
   return (
@@ -118,19 +120,19 @@ export function ApprovalExecutionFocus({
     >
       <span className={error ? "text-destructive" : "text-muted-foreground"}>
         {error
-          ? `Unable to locate: ${error}`
+          ? t("approval_execution.cannot_locate_prefix", { error })
           : history.ready
-            ? `Expanded tool call for approval #${state.id}`
-            : `Loading conversation position for approval #${state.id}…`}
+            ? t("approval_execution.expanded", { id: state.id })
+            : t("approval_execution.loading", { id: state.id })}
       </span>
       <div className="flex gap-2">
         {error ? (
           <Button size="sm" variant="outline" onClick={focus.retry}>
-            Retry
+            {t("approval_execution.retry")}
           </Button>
         ) : null}
         <Button size="sm" variant="ghost" onClick={focus.close}>
-          Dismiss
+          {t("approval_execution.cancel")}
         </Button>
       </div>
     </div>

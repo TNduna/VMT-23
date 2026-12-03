@@ -22,28 +22,26 @@ const (
 	jwtTTL         = 7 * 24 * time.Hour
 	keyChars       = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 
-	// Lower bound matches the frontend validation on the setup page — validating only
-	// on the frontend is equivalent to not validating at all, since hitting the API
-	// directly bypasses it. Upper bound is bcrypt's hard limit: above 72 bytes
-	// GenerateFromPassword returns ErrPasswordTooLong, and rejecting it upfront is
-	// better than returning an opaque "password hashing failed" error to the user.
+	// Lower bound matches setup page frontend validation — validation only in frontend
+	// equals no validation, API can bypass directly. Upper bound is bcrypt's hard limit:
+	// exceeding 72 bytes makes GenerateFromPassword return ErrPasswordTooLong; blocking
+	// early is better than giving users an opaque "password encryption failed".
 	minPasswordRunes = 8
 	maxPasswordBytes = 72
 )
 
-// errDataSourceUnavailable is the unified response when password-related read operations
-// fail. These handlers must never treat "unreadable" as "not set": authInit previously
-// allowed requests through on database errors, letting unauthenticated requests overwrite
-// an existing admin password.
-const errDataSourceUnavailable = "Data source temporarily unavailable, please try again later"
+// errDataSourceUnavailable is the unified response for password-related read failures.
+// These handlers must NEVER treat "cannot read" as "not set": authInit once allowed
+// unauthenticated requests to overwrite existing admin passwords due to this mistake.
+const errDataSourceUnavailable = "The data source is temporarily unavailable. Please try again later."
 
-// validatePassword returns an empty string on success, or a user-facing error message.
+// validatePassword returns empty string on pass, otherwise returns a user-displayable reason.
 func validatePassword(pw string) string {
 	if utf8.RuneCountInString(pw) < minPasswordRunes {
-		return fmt.Sprintf("Password must be at least %d characters", minPasswordRunes)
+		return fmt.Sprintf("Password must be at least %d characters long", minPasswordRunes)
 	}
 	if len(pw) > maxPasswordBytes {
-		return fmt.Sprintf("Password cannot exceed %d bytes", maxPasswordBytes)
+		return fmt.Sprintf("Password must not exceed %d bytes", maxPasswordBytes)
 	}
 	return ""
 }
@@ -82,7 +80,7 @@ func loadOrCreateJWTKey(keyDir, dataDir string) ([]byte, error) {
 	if err := os.WriteFile(path, buf, 0600); err != nil {
 		return nil, fmt.Errorf("write jwt key: %w", err)
 	}
-	log.Printf("[auth] new JWT key written to %s", path)
+	log.Printf("[auth] New JWT key written to %s", path)
 	return buf, nil
 }
 
@@ -122,11 +120,11 @@ func extractToken(r *http.Request) string {
 }
 
 // requireAuth wraps h with JWT validation.
-// /api/auth/* and /api/health are exempt.
+// /api/auth/*, /api/health and the Basic Auth gate check are exempt.
 func (s *Server) requireAuth(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := r.URL.Path
-		if strings.HasPrefix(p, "/api/auth/") || p == "/api/health" {
+		if strings.HasPrefix(p, "/api/auth/") || p == "/api/health" || p == "/api/basic-auth/check" {
 			h.ServeHTTP(w, r)
 			return
 		}
@@ -136,7 +134,7 @@ func (s *Server) requireAuth(h http.Handler) http.Handler {
 			return
 		}
 		if !verifyJWT(tok, s.jwtKey) {
-			writeErr(w, 401, "Invalid or expired token")
+			writeErr(w, 401, "Token is invalid or has expired")
 			return
 		}
 		h.ServeHTTP(w, r)
@@ -144,9 +142,9 @@ func (s *Server) requireAuth(h http.Handler) http.Handler {
 }
 
 // GET /api/auth/status — reports whether the admin password has been initialised.
-// Read failures must return 503 rather than initialized:false: when initialized:false,
-// the frontend redirects the user to /setup to set a password (login/page.tsx), so
-// wrapping a database failure as 200 would push the user toward overwriting an existing password.
+// Read failure must return 503, not initialized:false: frontend sends user to /setup
+// to set password when initialized:false (login/page.tsx); wrapping DB failure as 200
+// would push user toward overwriting existing password.
 func (s *Server) authStatus(w http.ResponseWriter, r *http.Request) {
 	pg := s.pg(w)
 	if pg == nil {
@@ -172,7 +170,7 @@ func (s *Server) authInit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if existing != "" {
-		writeErr(w, 403, "Password already set")
+		writeErr(w, 403, "Password has already been set")
 		return
 	}
 	var req struct {
@@ -191,18 +189,17 @@ func (s *Server) authInit(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, "Failed to hash password")
 		return
 	}
-	// Use INSERT ... ON CONFLICT DO NOTHING instead of upsert: the GetSetting call
-	// above is only a fast-fail path; the actual "set once only" guarantee relies on
-	// the primary key constraint. bcrypt takes tens of milliseconds, during which
-	// another request could set the password first, and the read check itself could
-	// also fail due to faults.
+	// Use INSERT ... ON CONFLICT DO NOTHING instead of upsert: the GetSetting above
+	// is just a fast-fail path; the real "set only once" guarantee is the primary key
+	// constraint. bcrypt takes tens of ms; other requests may set the password first,
+	// and the read check itself may fail due to faults.
 	inserted, err := pg.InsertSettingIfAbsent(authPassKey, string(hash))
 	if err != nil {
 		writeErr(w, 500, "Failed to save: "+err.Error())
 		return
 	}
 	if !inserted {
-		writeErr(w, 403, "Password already set")
+		writeErr(w, 403, "Password has already been set")
 		return
 	}
 	tok, err := signJWT(s.jwtKey)
@@ -247,11 +244,11 @@ func (s *Server) authChangePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !ok || hash == "" {
-		writeErr(w, 403, "Password not initialized, please set a password first")
+		writeErr(w, 403, "Password has not been initialized. Set a password first.")
 		return
 	}
 	if err := bcrypt.CompareHashAndPassword([]byte(hash), []byte(req.OldPassword)); err != nil {
-		writeErr(w, 401, "Incorrect current password")
+		writeErr(w, 401, "Current password is incorrect")
 		return
 	}
 	newHash, err := bcrypt.GenerateFromPassword([]byte(req.NewPassword), bcrypt.DefaultCost)
@@ -290,7 +287,7 @@ func (s *Server) authLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !ok || hash == "" {
-		writeErr(w, 403, "Password not initialized, please set a password first")
+		writeErr(w, 403, "Password has not been initialized. Set a password first.")
 		return
 	}
 	if err := bcrypt.CompareHashAndPassword([]byte(hash), []byte(req.Password)); err != nil {
@@ -304,3 +301,4 @@ func (s *Server) authLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 200, map[string]any{"token": tok})
 }
+

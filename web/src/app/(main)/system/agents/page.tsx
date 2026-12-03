@@ -69,18 +69,18 @@ function AgentGridCard({
           <span className="text-sm font-medium">{agent.name}</span>
           <span className="text-muted-foreground font-mono text-xs">{agent.key}</span>
           {agent.builtin ? (
-            <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
-              Built-in
-            </Badge>
+              <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
+                Built-in
+              </Badge>
           ) : (
-            <Badge variant="outline" className="px-1.5 py-0 text-[10px]">
-              Custom
-            </Badge>
+              <Badge variant="outline" className="px-1.5 py-0 text-[10px]">
+                Custom
+              </Badge>
           )}
           {!agent.enabled && (
-            <Badge variant="outline" className="text-destructive px-1.5 py-0 text-[10px]">
-              Disabled
-            </Badge>
+              <Badge variant="outline" className="text-destructive px-1.5 py-0 text-[10px]">
+                Disabled
+              </Badge>
           )}
         </div>
         <p className="text-muted-foreground line-clamp-2 min-h-8 text-xs">
@@ -105,9 +105,9 @@ function AgentGridCard({
           </AlertDialogTrigger>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>Delete Agent &ldquo;{agent.name}&rdquo;?</AlertDialogTitle>
+              <AlertDialogTitle>Delete agent "{agent.name}"?</AlertDialogTitle>
               <AlertDialogDescription>
-                This will also delete its prompts, variables, visibility settings, and tool bindings. This action cannot be undone.
+                This will also delete its prompts, variables, visibility, and tool bindings. This action cannot be undone.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
@@ -152,14 +152,14 @@ function CreateAgentDialog({ onCreated }: { onCreated: (key: string) => void }) 
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
         <Button size="sm">
-          <PlusIcon /> New Agent
+          <PlusIcon /> New agent
         </Button>
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>New Custom Agent</DialogTitle>
+          <DialogTitle>New custom agent</DialogTitle>
           <DialogDescription>
-            Create a conversational assistant. The key is used as an internal identifier and cannot be changed after creation; the name and description are used for display.
+            Create a conversational assistant. key is used for internal identification, cannot be changed after creation; name and description are used for identification.
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-4 py-2">
@@ -173,7 +173,7 @@ function CreateAgentDialog({ onCreated }: { onCreated: (key: string) => void }) 
               className="font-mono"
             />
             {key.length > 0 && !keyOk && (
-              <span className="text-destructive text-xs">Must start with a lowercase letter and contain only lowercase letters, numbers, and underscores</span>
+              <span className="text-destructive text-xs">Start with lowercase letter, only lowercase letters/digits/underscores</span>
             )}
           </div>
           <div className="grid gap-1.5">
@@ -189,7 +189,7 @@ function CreateAgentDialog({ onCreated }: { onCreated: (key: string) => void }) 
             <Label htmlFor="agent-desc">Description</Label>
             <Textarea
               id="agent-desc"
-              placeholder="Briefly describe what this agent does"
+              placeholder="Briefly describe what this Agent does"
               rows={2}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
@@ -223,9 +223,9 @@ export default function AgentsPage() {
     <div className="flex flex-1 flex-col gap-4 md:gap-6">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight">Agents</h1>
+          <h1 className="text-xl font-semibold tracking-tight">Agent</h1>
           <p className="text-muted-foreground text-sm">
-            Prompts and configuration for built-in agents, plus creation and management of custom conversational agents
+            Built-in agent prompts/configs, and creation/management of custom conversational agents
           </p>
         </div>
         <CreateAgentDialog
@@ -238,12 +238,12 @@ export default function AgentsPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Agent Directory</CardTitle>
-          <CardDescription>{agents.length} total</CardDescription>
+          <CardTitle>Agent list</CardTitle>
+          <CardDescription>Total {agents.length}</CardDescription>
         </CardHeader>
         <CardContent>
           {agents.length === 0 ? (
-            <p className="text-muted-foreground py-6 text-center text-sm">(No agents yet)</p>
+            <p className="text-muted-foreground py-6 text-center text-sm">(No agents)</p>
           ) : (
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {agents.map((a) => (
@@ -271,7 +271,7 @@ export default function AgentsPage() {
                     </Badge>
                   )}
                 </SheetTitle>
-                <SheetDescription>{editing.description || "Prompts, configuration, visible resources, and tool bindings"}</SheetDescription>
+                <SheetDescription>{editing.description || "Prompts, configs, visible resources, and tool bindings"}</SheetDescription>
               </SheetHeader>
               <AgentEditor agentKey={editing.key} onSaved={reload} />
             </>

@@ -22,6 +22,8 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
+import { useTranslation } from "react-i18next";
+
 import { MentionTextarea } from "@/components/mention-textarea";
 import { SideQuestionButton, SideQuestionWorkspace } from "@/components/side-question-workspace";
 import { TodoPopover } from "@/components/todo-popover";
@@ -94,7 +96,7 @@ const CONVERSATION_LIST_PAGE = 100;
 // Which agent groups the user has collapsed in the left rail. Persisted so the
 // rail looks the same after a reload; unknown keys are harmless (a deleted agent
 // simply never renders a group again).
-const COLLAPSED_AGENTS_KEY = "vmt23.chat.collapsed-agents";
+const COLLAPSED_AGENTS_KEY = "CAUTIOUSMEMORY.chat.collapsed-agents";
 
 function conversationIsPinned(conversation: Conversation): boolean {
   return conversation.pinned ?? Boolean(conversation.pinned_at);
@@ -131,13 +133,14 @@ function groupByAgent(conversations: Conversation[], agentByKey: Map<string, Age
   return [...groups.values()];
 }
 
-// LiveBadge is the small pulsing "Live" chip reused from the task's main-agent
+// LiveBadge is the small pulsing "实时" chip reused from the task's main-agent
 // console — shown while a turn is streaming.
 function LiveBadge() {
+  const { t } = useTranslation();
   return (
     <span className="inline-flex items-center gap-1 rounded bg-blue-500/15 px-1.5 py-0.5 text-[10px] font-medium text-blue-600 dark:text-blue-400">
       <span className="size-1 animate-pulse rounded-full bg-blue-500" />
-      Live
+      {t("chat.live")}
     </span>
   );
 }
@@ -169,16 +172,17 @@ function Composer({
   running?: boolean;
   onStop?: () => void;
   stopDisabled?: boolean;
-  // File upload (Mode 1): show paperclip button + attachment chip preview only when `onPickFiles` is provided.
+  // 方式1 文件上传:传了 onPickFiles 才显示回形针按钮 + 附件 chip 预览。
   attachments?: ChatAttachment[];
   onPickFiles?: (files: File[]) => void;
   onRemoveAttachment?: (path: string) => void;
   uploading?: boolean;
   allowBtw?: boolean;
 }) {
+  const { t } = useTranslation();
   const fileInputRef = React.useRef<HTMLInputElement>(null);
   const atts = attachments ?? [];
-  // Send keybinding is determined by system settings (localStorage); defaults to Enter.
+  // 发送键位由系统设置决定（localStorage），默认 Enter 发送。
   const sendMode = useChatSendMode();
   function onKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
     if (!shouldSubmitOnKey(e, sendMode)) return;
@@ -203,7 +207,7 @@ function Composer({
                   type="button"
                   className="ml-0.5 text-muted-foreground hover:text-foreground"
                   onClick={() => onRemoveAttachment(a.path)}
-                  title="Remove"
+                  title={t("chat.remove")}
                 >
                   <XIcon className="size-3" />
                 </button>
@@ -222,8 +226,8 @@ function Composer({
               multiple
               className="hidden"
               onChange={(e) => {
-                // FileList is live-bound to the input element: snapshot it into an array before clearing `value`,
-                // otherwise an async `onPickFiles` (e.g., creating a conversation from draft state first) would see an empty list when it resumes.
+                // FileList 与 input 元素活绑定:必须先快照成数组,再清空 value,
+                // 否则异步的 onPickFiles(比如草稿态要先建会话)恢复执行时会拿到空列表。
                 const picked = Array.from(e.target.files ?? []);
                 e.target.value = ""; // allow re-picking the same file
                 if (picked.length > 0) onPickFiles(picked);
@@ -234,7 +238,7 @@ function Composer({
               variant="ghost"
               onClick={() => fileInputRef.current?.click()}
               disabled={disabled || uploading}
-              title="Upload files"
+              title={t("chat.upload_file")}
             >
               {uploading ? <Loader2Icon className="size-4 animate-spin" /> : <PaperclipIcon className="size-4" />}
             </Button>
@@ -250,14 +254,14 @@ function Composer({
           onKeyDown={onKeyDown}
         />
         {running && allowBtw && isBtwCommand(value) && (
-          <Button size="icon" onClick={onSend} aria-label="Send side question" title="Send side question">
+          <Button size="icon" onClick={onSend} aria-label={t("chat.send_bypass")} title={t("chat.send_bypass")}>
             <ArrowUpIcon />
           </Button>
         )}
         {running ? (
           // while a run is in flight the send button becomes a stop button —
           // aborts just this session (the trigger queue keeps going).
-          <Button size="icon" variant="destructive" onClick={onStop} disabled={stopDisabled} title="Stop current run">
+          <Button size="icon" variant="destructive" onClick={onStop} disabled={stopDisabled} title={t("chat.stop_run")}>
             <Square className="size-3.5 fill-current" />
           </Button>
         ) : (
@@ -265,8 +269,8 @@ function Composer({
             size="icon"
             onClick={onSend}
             disabled={disabled || (!value.trim() && atts.length === 0)}
-            title="Send message"
-            aria-label="Send message"
+            title={t("chat.send_message")}
+            aria-label={t("chat.send_message")}
           >
             <ArrowUpIcon />
           </Button>
@@ -292,6 +296,7 @@ function LLMProfileRow({
   rightSlot?: React.ReactNode;
 }) {
   const [open, setOpen] = React.useState(false);
+  const { t } = useTranslation();
   const activeDefault = profiles.find((p) => p.is_default);
   const current = selected != null ? profiles.find((p) => Number(p.id) === selected) : null;
   const label = current ? current.name : `Default${activeDefault ? ` (${activeDefault.name})` : ""}`;
@@ -309,12 +314,12 @@ function LLMProfileRow({
             disabled={disabled}
             className="flex shrink-0 items-center gap-0.5 text-primary text-xs hover:underline disabled:pointer-events-none disabled:opacity-40"
           >
-            Change
+            {t("chat.change")}
             <ChevronDownIcon className="size-3" />
           </button>
         </PopoverTrigger>
         <PopoverContent align="start" className="w-64 p-1">
-          <p className="text-muted-foreground px-2 py-1 text-[11px] font-medium">Select LLM Profile</p>
+          <p className="text-muted-foreground px-2 py-1 text-[11px] font-medium">{t("chat.select_llm_config")}</p>
           {/* default option */}
           <button
             type="button"
@@ -327,14 +332,14 @@ function LLMProfileRow({
               selected == null && "bg-accent",
             )}
           >
-            <span className="text-sm">Default{activeDefault ? ` (${activeDefault.name})` : ""}</span>
+            <span className="text-sm">{t("chat.default")}{activeDefault ? ` (${activeDefault.name})` : ""}</span>
             {activeDefault && (
               <span className="text-muted-foreground text-[11px]">
                 {activeDefault.format} · {activeDefault.model}
               </span>
             )}
           </button>
-          {profiles.map((p) => (
+          {profiles.filter((p) => p.format !== "jev").map((p) => (
             <button
               key={p.id}
               type="button"
@@ -379,6 +384,8 @@ function DraftChat({
   const [sending, setSending] = React.useState(false);
   const [uploading, setUploading] = React.useState(false);
 
+  const { t } = useTranslation();
+
   // default the agent to Auto once agents load.
   React.useEffect(() => {
     if (!agentKey && agents.some((a) => a.key === "auto")) setAgentKey("auto");
@@ -421,7 +428,7 @@ function DraftChat({
   const agentPicker = (
     <Select value={agentKey} onValueChange={setAgentKey}>
       <SelectTrigger className="w-full sm:w-40">
-        <SelectValue placeholder="Select Agent…" />
+        <SelectValue placeholder={t("chat.select_agent")} />
       </SelectTrigger>
       <SelectContent>
         <SelectGroup>
@@ -431,9 +438,9 @@ function DraftChat({
                 <Bot className="size-3.5" />
                 {a.name}
                 {!a.builtin && (
-                  <Badge variant="outline" className="px-1 py-0 text-[9px]">
-                    Custom
-                  </Badge>
+                    <Badge variant="outline" className="px-1 py-0 text-[9px]">
+                      {t("chat.custom")}
+                    </Badge>
                 )}
               </span>
             </SelectItem>
@@ -450,8 +457,7 @@ function DraftChat({
         <div className="bg-primary/10 flex size-12 items-center justify-center rounded-full">
           <Bot className="text-primary size-6" />
         </div>
-        <div className="text-sm font-medium">Start chatting with &ldquo;{agent?.name ?? "Agent"}&rdquo;</div>
-        {agent?.description && <p className="text-muted-foreground max-w-md text-xs">{agent.description}</p>}
+        <div className="text-sm font-medium">Start chatting with「{agent?.name ?? "Agent"}」</div>        {agent?.description && <p className="text-muted-foreground max-w-md text-xs">{agent.description}</p>}
       </div>
 
       <Composer
@@ -500,7 +506,7 @@ function ChatView({
   const [input, setInput] = React.useState(initial?.input ?? "");
   const [sending, setSending] = React.useState(false);
   const [stopping, setStopping] = React.useState(false);
-  // File upload (Mode 1): uploaded attachments (saved to sessions/conv-<id>/uploads/), sent along with the next message.
+  // 方式1 文件上传:已上传的附件(落到 sessions/conv-<id>/uploads/),随下条消息一起发。
   const [attachments, setAttachments] = React.useState<ChatAttachment[]>(initial?.attachments ?? []);
   const [uploading, setUploading] = React.useState(false);
   const cursorRef = React.useRef(0); // newest loaded id — incremental-tail anchor
@@ -518,7 +524,7 @@ function ChatView({
       await api.updateConversationProfile(conv.id, id);
       onConvUpdated();
     } catch (e) {
-      toast.error("Failed to switch LLM: " + (e as Error).message);
+      toast.error("Switch LLM failed: " + (e as Error).message);
     }
   }
 
@@ -687,7 +693,7 @@ function ChatView({
     let li = 0,
       lo = 0,
       lcr = 0;
-    let turns = 0; // Agent loop turns = model call count (one kind='usage' entry per call)
+    let turns = 0; // agent 循环轮次 = 模型调用次数（每次一条 kind='usage'）
     for (const a of messages) {
       if (a.kind === "result") {
         i += a.input_tokens ?? 0;
@@ -759,17 +765,25 @@ function ChatView({
     }
   }
 
+  const { t } = useTranslation();
+
   return (
-    <SideQuestionWorkspace side={side} label={agent?.name ?? conv.agent_key} composerLayout="inline">
+    <SideQuestionWorkspace
+      side={side}
+      label={agent?.name ?? conv.agent_key}
+      composerLayout="inline"
+      noSnapshotHint="Can ask after main Agent first runs"
+      emptyDescription="Answers based on current Agent context, main task continues running."
+    >
       {/* header: which agent + live + token meta */}
       <div className="flex min-w-0 flex-wrap items-center gap-2 border-b px-4 py-2.5">
         <Bot className="text-muted-foreground size-4 shrink-0" />
         <span className="min-w-0 max-w-48 truncate text-sm font-medium">{agent?.name ?? conv.agent_key}</span>
         <span className="text-muted-foreground hidden shrink-0 font-mono text-xs sm:inline">{conv.agent_key}</span>
         {agent && !agent.builtin && (
-          <Badge variant="outline" className="shrink-0 px-1.5 py-0 text-[10px]">
-            Custom
-          </Badge>
+            <Badge variant="outline" className="shrink-0 px-1.5 py-0 text-[10px]">
+              {t("chat.custom")}
+            </Badge>
         )}
         {agent?.description && (
           <span className="text-muted-foreground min-w-0 truncate text-xs">{agent.description}</span>
@@ -778,8 +792,8 @@ function ChatView({
         <SideQuestionButton side={side} />
         <div className="text-muted-foreground ml-auto flex min-w-0 max-w-full items-center justify-end gap-x-3 gap-y-1 text-xs max-sm:w-full max-sm:flex-wrap">
           {tokenTotal.turns > 0 && (
-            <span title="Agent loop turns (model call count)" className="tabular-nums">
-              {tokenTotal.turns} turn(s)
+            <span title="Agent loop rounds (model call count)" className="tabular-nums">
+              {tokenTotal.turns} rounds
             </span>
           )}
           {tokenTotal.any && (
@@ -796,9 +810,9 @@ function ChatView({
       <ScrollArea type="auto" className="min-h-0 min-w-0 flex-1 [&_[data-slot=scroll-area-viewport]>div]:block!">
         <div className="min-w-0 max-w-full px-4 py-3" ref={contentRef}>
           {messages.length === 0 && !running ? (
-            <div className="text-muted-foreground py-10 text-center text-sm">
-              Start chatting with "{agent?.name ?? conv.agent_key}"
-            </div>
+              <div className="text-muted-foreground py-10 text-center text-sm">
+                Start chatting with「{agent?.name ?? conv.agent_key}」
+              </div>
           ) : (
             <>
               {hasMore && (
@@ -816,7 +830,7 @@ function ChatView({
         onSend={send}
         disabled={running || sending}
         allowBtw
-        placeholder={running ? "Agent is replying; type /btw to ask a side question…" : "Type a message, @ to reference records, Enter to send"}
+        placeholder={running ? "Agent is replying, type /btw to ask…" : "Type a message, @ to reference records, Enter to send"}
         running={running}
         onStop={stop}
         stopDisabled={stopping}
@@ -897,7 +911,7 @@ const ConversationItem = React.memo(function ConversationItem({
         <Checkbox
           checked={selectedForDelete}
           onCheckedChange={(checked) => onSelectedForDeleteChange(conv.id, checked === true)}
-          aria-label={`Select conversation "${conv.title || "New Chat"}"`}
+          aria-label={`Select conversation「${conv.title || "New conversation"}」`}
           className="ml-1 shrink-0"
         />
       )}
@@ -929,7 +943,7 @@ const ConversationItem = React.memo(function ConversationItem({
         >
           <div className="flex min-w-0 items-center gap-1.5">
             {pinned && <PinIcon className="text-primary size-3 shrink-0" aria-label="Pinned" />}
-            <div className="truncate text-sm">{conv.title || "New Chat"}</div>
+            <div className="truncate text-sm">{conv.title || "New conversation"}</div>
             {conv.running ? (
               <Badge variant="secondary" className="shrink-0 gap-1" title="Agent is running">
                 <Spinner className="size-3" aria-hidden="true" />
@@ -963,7 +977,7 @@ const ConversationItem = React.memo(function ConversationItem({
             variant="ghost"
             size="icon-sm"
             className="text-muted-foreground shrink-0"
-            aria-label={`Manage conversation "${conv.title || "New Chat"}"`}
+            aria-label={`Manage conversation「${conv.title || "New conversation"}」`}
           >
             <MoreHorizontalIcon />
           </Button>
@@ -991,7 +1005,7 @@ const ConversationItem = React.memo(function ConversationItem({
       <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete conversation &ldquo;{conv.title || "New Chat"}&rdquo;?</AlertDialogTitle>
+            <AlertDialogTitle>Delete conversation「{conv.title || "New conversation"}」?</AlertDialogTitle>
             <AlertDialogDescription>This action cannot be undone.</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -1022,7 +1036,7 @@ function AgentGroupHeader({
       type="button"
       onClick={() => onToggle(group.key)}
       aria-expanded={!collapsed}
-      title={collapsed ? `Expand "${group.name}"` : `Collapse "${group.name}"`}
+      title={collapsed ? `Expand「${group.name}」` : `Collapse「${group.name}」`}
       className={cn(
         "sticky top-0 z-10 flex min-w-0 items-center gap-1.5 rounded-md bg-card px-1.5 py-1 text-left font-medium text-[11px] transition-colors hover:bg-accent/50",
         collapsed && hasActive ? "text-foreground" : "text-muted-foreground",
@@ -1035,7 +1049,7 @@ function AgentGroupHeader({
         <span className="size-1.5 shrink-0 rounded-full bg-primary" title="Current conversation is in this group" />
       )}
       {group.runningCount > 0 && (
-        <Spinner className="size-3 shrink-0" aria-label={`${group.runningCount} conversation(s) running`} />
+        <Spinner className="size-3 shrink-0" aria-label={`${group.runningCount} conversations running`} />
       )}
       <span className="shrink-0 tabular-nums opacity-60">{group.conversations.length}</span>
     </button>
@@ -1064,7 +1078,7 @@ export default function ChatPage() {
   const [renameText, setRenameText] = React.useState("");
   const [selectedConversationIds, setSelectedConversationIds] = React.useState<Set<number>>(() => new Set());
   // selectionMode gates the multi-select UI: off by default (clean list, no
-  // checkboxes); the header "Select" button turns it on, "Done" turns it off and
+  // checkboxes); the header "多选" button turns it on, "完成" turns it off and
   // clears the selection.
   const [selectionMode, setSelectionMode] = React.useState(false);
   const [bulkDeleteOpen, setBulkDeleteOpen] = React.useState(false);
@@ -1198,7 +1212,7 @@ export default function ChatPage() {
     [visibleConversations, agentByKey],
   );
   // conversation agents: custom agents + conversational built-ins (role=assistant,
-  // e.g. Auto / Pentest). The orchestration built-ins (goals/planner/mainagent/worker)
+  // e.g. Auto / 渗透测试). The orchestration built-ins (goals/planner/mainagent/worker)
   // are task-specific and stay hidden from the chat page.
   const chatAgents = React.useMemo(() => agents.filter((a) => !a.builtin || a.role === "assistant"), [agents]);
   const agentFilterOptions = React.useMemo(() => {
@@ -1214,7 +1228,7 @@ export default function ChatPage() {
       .sort((a, b) => a.name.localeCompare(b.name, "en-US"));
   }, [convs, chatAgents, agentByKey, agentFilter]);
   const conversationCountLabel =
-    agentFilter === null ? `${convs.length} total` : `${filteredConversations.length} / ${convs.length}`;
+    agentFilter === null ? `Total ${convs.length}` : `${filteredConversations.length} / ${convs.length}`;
 
   function changeAgentFilter(key: string | null) {
     setAgentFilter(key);
@@ -1291,13 +1305,13 @@ export default function ChatPage() {
         for (const id of deleted) next.delete(id);
         return next;
       });
-      if (deleted.size > 0) toast.success(`Deleted ${deleted.size} conversation(s)`);
+      if (deleted.size > 0) toast.success(`Deleted ${deleted.size} conversations`);
       if (failed.length > 0) {
         const details = failed
           .slice(0, 3)
           .map((item) => `#${item.id} (${item.error})`)
           .join("; ");
-        toast.error(`Failed to delete ${failed.length} conversation(s): ${details}${failed.length > 3 ? ", etc." : ""}`);
+        toast.error(`${failed.length} conversations failed to delete: ${details}${failed.length > 3 ? " etc" : ""}`);
       }
       setBulkDeleteOpen(false);
       // Fully successful → return to the clean list; keep selection mode on if
@@ -1305,7 +1319,7 @@ export default function ChatPage() {
       if (failed.length === 0) setSelectionMode(false);
       void reloadConvs();
     } catch (error) {
-      toast.error(`Bulk delete failed: ${(error as Error).message}`);
+      toast.error(`Batch delete failed: ${(error as Error).message}`);
       void reloadConvs();
     } finally {
       setBulkDeleting(false);
@@ -1319,7 +1333,7 @@ export default function ChatPage() {
         await api.pinConversation(conversation.id, !pinned);
         void reloadConvs();
       } catch (e) {
-        toast.error(`Failed to ${pinned ? "unpin" : "pin"}: ${(e as Error).message}`);
+        toast.error(`${pinned ? "Unpin" : "Pin"} failed: ${(e as Error).message}`);
       }
     },
     [reloadConvs],
@@ -1355,7 +1369,7 @@ export default function ChatPage() {
         <div className="bg-card flex flex-col overflow-hidden rounded-lg border">
           <div className="flex flex-col gap-2 border-b p-2">
             <Button size="sm" className="w-full" onClick={() => selectConversation(null)}>
-              <PlusIcon /> New Chat
+              <PlusIcon /> New conversation
             </Button>
             <Select
               value={agentFilter === null ? "all" : `agent:${agentFilter}`}
@@ -1364,11 +1378,11 @@ export default function ChatPage() {
             >
               <SelectTrigger size="sm" className="w-full min-w-0" aria-label="Filter conversations by Agent">
                 <Bot />
-                <SelectValue placeholder="All Agents" />
+                <SelectValue placeholder="All agents" />
               </SelectTrigger>
               <SelectContent>
                 <SelectGroup>
-                  <SelectItem value="all">All Agents</SelectItem>
+                  <SelectItem value="all">All agents</SelectItem>
                   {agentFilterOptions.map((agent) => (
                     <SelectItem key={agent.key} value={`agent:${agent.key}`}>
                       {agent.name} ({agent.count})
@@ -1383,11 +1397,11 @@ export default function ChatPage() {
                   <Checkbox
                     checked={conversationHeaderChecked}
                     onCheckedChange={(checked) => toggleAllConversations(checked === true)}
-                    aria-label="Select all conversations in current filter"
+                    aria-label="Select all currently filtered conversations"
                     disabled={filteredConversations.length === 0 || bulkDeleting}
                   />
                   <span className="text-muted-foreground min-w-0 flex-1 text-xs tabular-nums">
-                    {selectedConversationCount > 0 ? `${selectedConversationCount} selected` : conversationCountLabel}
+                    {selectedConversationCount > 0 ? `Selected ${selectedConversationCount}` : conversationCountLabel}
                   </span>
                   {selectedConversationCount > 0 && (
                     <Button
@@ -1417,7 +1431,7 @@ export default function ChatPage() {
                     disabled={filteredConversations.length === 0}
                   >
                     <ListChecksIcon data-icon="inline-start" />
-                    Select
+                    Multi-select
                   </Button>
                 </div>
               ))}
@@ -1430,7 +1444,7 @@ export default function ChatPage() {
             <div className="flex min-w-0 flex-col gap-0.5 p-2">
               {filteredConversations.length === 0 && (
                 <p className="text-muted-foreground px-2 py-6 text-center text-xs">
-                  {agentFilter === null ? "No conversations" : "No conversations for this Agent"}
+                  {agentFilter === null ? "No conversations" : "This agent has no conversations"}
                 </p>
               )}
               {pinnedConversations.map((c) => (
@@ -1496,7 +1510,7 @@ export default function ChatPage() {
                   className="mt-1 w-full"
                   onClick={() => setVisibleConversationCount((count) => count + CONVERSATION_LIST_PAGE)}
                 >
-                  Load More
+                  Load more
                 </Button>
               )}
             </div>
@@ -1517,7 +1531,7 @@ export default function ChatPage() {
             />
           ) : sourceRequested ? (
             <div role="status" className="p-6 text-sm text-muted-foreground">
-              {convsLoaded ? "Conversation has been deleted" : "Loading conversation…"}
+              {convsLoaded ? "Conversation deleted" : "Loading corresponding conversation…"}
             </div>
           ) : (
             <DraftChat
@@ -1545,8 +1559,8 @@ export default function ChatPage() {
       <AlertDialog open={bulkDeleteOpen} onOpenChange={setBulkDeleteOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete {selectedConversationCount} selected conversation(s)?</AlertDialogTitle>
-            <AlertDialogDescription>Conversation messages and execution records will be permanently deleted. This action cannot be undone.</AlertDialogDescription>
+            <AlertDialogTitle>Delete the {selectedConversationCount} selected conversations?</AlertDialogTitle>
+            <AlertDialogDescription>Conversation messages and execution records will be deleted together, this action cannot be undone.</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={bulkDeleting}>Cancel</AlertDialogCancel>
@@ -1559,7 +1573,7 @@ export default function ChatPage() {
               }}
             >
               {bulkDeleting && <Loader2Icon data-icon="inline-start" className="animate-spin" />}
-              {bulkDeleting ? "Deleting" : "Confirm Delete"}
+              {bulkDeleting ? "Deleting…" : "Confirm delete"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

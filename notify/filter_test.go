@@ -3,9 +3,9 @@ package notify
 import "testing"
 
 func TestParseFilterMalformedFallsBackToMatchAll(t *testing.T) {
-	// Malformed JSON, empty input, or mismatched field types must all degrade to a zero-value Filter
-	// ("no filtering"). This invariant implements "prefer over-delivery to under-delivery":
-	// if ParseFilter returned an error or partially failed, a single typo could silently drop all critical alerts.
+	// Malformed JSON, empty input, wrongly-typed fields—all must degrade to the zero-value Filter,
+	// i.e. "don't filter". This invariant is the landing spot of "better to over-push than under-push":
+	// once this becomes an error or partial parse, a user mistyping one character silently drops all high-severity notifications.
 	cases := []struct {
 		name string
 		raw  string
@@ -48,7 +48,7 @@ func TestMatchSeverityThreshold(t *testing.T) {
 		{"high", "low", false},
 		{"critical", "high", false},
 		{"critical", "critical", true},
-		// Unknown severities have rank 0 and should be blocked by any non-empty threshold (do not push when in doubt).
+		// Unknown level order is 0, should be blocked by any non-empty threshold (when in doubt, don't push).
 		{"low", "", false},
 		{"low", "unknown", false},
 		{"", "", true},
@@ -56,7 +56,7 @@ func TestMatchSeverityThreshold(t *testing.T) {
 	for _, tc := range cases {
 		got := Match(Filter{MinSeverity: tc.min}, ev(tc.sev))
 		if got != tc.expect {
-			t.Errorf("min=%q sev=%q: expected %v, got %v", tc.min, tc.sev, tc.expect, got)
+			t.Errorf("min=%q sev=%q: expected %v got %v", tc.min, tc.sev, tc.expect, got)
 		}
 	}
 }
@@ -74,19 +74,19 @@ func TestMatchScopeRestrictions(t *testing.T) {
 		filter Filter
 		expect bool
 	}{
-		{"empty scope = unrestricted", Filter{}, true},
-		{"task match", Filter{TaskIDs: []int64{7}}, true},
-		{"task mismatch", Filter{TaskIDs: []int64{8}}, false},
-		{"multiple tasks with match", Filter{TaskIDs: []int64{8, 7}}, true},
+		{"empty scope = no limit", Filter{}, true},
+		{"task hit", Filter{TaskIDs: []int64{7}}, true},
+		{"task missed", Filter{TaskIDs: []int64{8}}, false},
+		{"task multi-select contains hit", Filter{TaskIDs: []int64{8, 7}}, true},
 		{"asset intersection", Filter{AssetIDs: []int64{20, 99}}, true},
-		{"no asset intersection", Filter{AssetIDs: []int64{99}}, false},
-		{"both task and asset match", Filter{TaskIDs: []int64{7}, AssetIDs: []int64{10}}, true},
-		{"task matches but asset does not", Filter{TaskIDs: []int64{7}, AssetIDs: []int64{99}}, false},
+		{"asset no intersection", Filter{AssetIDs: []int64{99}}, false},
+		{"task and asset both hit", Filter{TaskIDs: []int64{7}, AssetIDs: []int64{10}}, true},
+		{"task hit but asset missed", Filter{TaskIDs: []int64{7}, AssetIDs: []int64{99}}, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := Match(tc.filter, ev); got != tc.expect {
-				t.Errorf("expected %v, got %v", tc.expect, got)
+				t.Errorf("expected %v got %v", tc.expect, got)
 			}
 		})
 	}
@@ -102,25 +102,25 @@ func TestMatchVulnClassKeywords(t *testing.T) {
 		class  string
 		expect bool
 	}{
-		{"empty include = accept all", Filter{}, "Any Class", true},
+		{"include empty = accept all", Filter{}, "Any Type", true},
 		{"include hit", Filter{VulnClassInclude: []string{"SQL"}}, "SQL Injection", true},
-		{"include miss", Filter{VulnClassInclude: []string{"RCE"}}, "SQL Injection", false},
-		{"include multiple keywords with hit", Filter{VulnClassInclude: []string{"RCE", "SQL"}}, "SQL Injection", true},
-		{"case-insensitive match", Filter{VulnClassInclude: []string{"sql"}}, "SQL Injection", true},
-		{"exclude hit disqualifies", Filter{VulnClassExclude: []string{"Info Leak"}}, "Info Leak", false},
-		{"exclude miss passes", Filter{VulnClassExclude: []string{"Info Leak"}}, "SQL Injection", true},
-		// Exclusion takes precedence over inclusion: when both match, the event is excluded.
-		{"exclude takes precedence over include", Filter{
+		{"include missed", Filter{VulnClassInclude: []string{"Command Execution"}}, "SQL Injection", false},
+		{"include multi-word any hit", Filter{VulnClassInclude: []string{"Command Execution", "SQL"}}, "SQL Injection", true},
+		{"case insensitive", Filter{VulnClassInclude: []string{"sql"}}, "SQL Injection", true},
+		{"exclude hit => excluded", Filter{VulnClassExclude: []string{"Information Disclosure"}}, "Information Disclosure", false},
+		{"exclude missed => pass", Filter{VulnClassExclude: []string{"Information Disclosure"}}, "SQL Injection", true},
+		// Exclusion takes precedence over inclusion: when both hit, it's out.
+		{"exclusion takes precedence over inclusion", Filter{
 			VulnClassInclude: []string{"SQL"},
 			VulnClassExclude: []string{"Injection"},
 		}, "SQL Injection", false},
-		// Whitespace-only keywords should be ignored so they do not match every string containing spaces.
-		{"whitespace-only keywords ignored", Filter{VulnClassInclude: []string{"", "  "}}, "SQL Injection", false},
+		// Pure blank keywords should be ignored, otherwise they degenerate to "matching all strings containing spaces".
+		{"blank keywords ignored", Filter{VulnClassInclude: []string{"", "  "}}, "SQL Injection", false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := Match(tc.filter, ev(tc.class)); got != tc.expect {
-				t.Errorf("expected %v, got %v", tc.expect, got)
+				t.Errorf("expected %v got %v", tc.expect, got)
 			}
 		})
 	}
@@ -128,16 +128,16 @@ func TestMatchVulnClassKeywords(t *testing.T) {
 
 func TestMatchStatusChangeRequiresOptIn(t *testing.T) {
 	ev := Snapshot{Kind: EventFindingStatusChanged, Severity: "critical", FromStatus: "pending", ToStatus: "fixed"}
-	// Disabled by default: most users expect vulnerability notifications only for new findings, not every status change.
+	// Default off: most people mean "push new vulnerabilities" when they say "push vulnerabilities", not a status change log.
 	if Match(Filter{MinSeverity: "low"}, ev) {
-		t.Fatal("status-change event should be skipped when OnStatusChange is not enabled")
+		t.Fatal("status change events should be skipped when not enabled")
 	}
 	if !Match(Filter{OnStatusChange: true}, ev) {
-		t.Fatal("status-change event should match when OnStatusChange is enabled")
+		t.Fatal("status change events should match after enabling on_status_change")
 	}
-	// Creation events are unaffected by OnStatusChange.
+	// Create events are not affected by on_status_change.
 	created := Snapshot{Kind: EventFindingCreated, Severity: "critical"}
 	if !Match(Filter{MinSeverity: "low"}, created) {
-		t.Fatal("creation event should not depend on OnStatusChange")
+		t.Fatal("create events should not depend on on_status_change")
 	}
 }

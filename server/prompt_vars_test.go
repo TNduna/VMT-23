@@ -56,3 +56,4 @@ func TestWithGlobalVarsKeepsDistinctVars(t *testing.T) {
 		t.Fatalf("stored var order not preserved: %+v", out)
 	}
 }
+

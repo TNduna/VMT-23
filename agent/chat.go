@@ -29,6 +29,7 @@ type ChatAgent struct {
 	tx             *transcript.Store
 	window         int
 	proxyAddr      string
+	proxyAddrFn    func() string
 	proxyCACert    string
 	webSearch      WebSearchOpts
 	guard          *guard.Guard // optional; nil disables intercept hooks for chat
@@ -65,7 +66,8 @@ func (c *ChatAgent) maxTokens() int {
 
 // SetProxy points the chat agent's WebFetch/Bash at the recording proxy plus the
 // CA cert it trusts (empty addr = direct). Kept for parity with the other agents.
-func (c *ChatAgent) SetProxy(addr, caCert string) { c.proxyAddr, c.proxyCACert = addr, caCert }
+func (c *ChatAgent) SetProxy(addr, caCert string)      { c.proxyAddr, c.proxyCACert = addr, caCert }
+func (c *ChatAgent) SetProxyProvider(fn func() string) { c.proxyAddrFn = fn }
 
 // SetWebSearch selects the web_search backend for the chat agent (off by default).
 func (c *ChatAgent) SetWebSearch(o WebSearchOpts) { c.webSearch = o }
@@ -76,9 +78,9 @@ func (c *ChatAgent) SetGuard(g *guard.Guard) { c.guard = g }
 
 // chatWorkDirSpec returns a working-directory notice appended to every chat
 // agent's system prompt. Mirrors artifactSpec but without pentest-specific
-// wording ("payload", "captured response body") that would be odd in a general assistant.
+// wording ("payload", "capture response body") that would be odd in a general assistant.
 func chatWorkDirSpec(workDir string) string {
-	return "\n\n**File Output Specification**: Whenever you need to write files, always write them to the working directory " + workDir + " (this is the default CWD, so relative paths land here, or you may use this absolute path) — do not write to /tmp or other absolute paths."
+	return "\n\n**File output specification**: When writing files, always write to working directory " + workDir + " (this is the default CWD, relative paths land here, or you can use this absolute path)—do not write to /tmp or other absolute paths."
 }
 
 // chatSystem renders the DB-managed prompt body for agentKey. Custom agents have
@@ -124,42 +126,41 @@ func (c *ChatAgent) Chat(ctx context.Context, agentKey, sessionID, message strin
 	defer cleanup()
 
 	system, boundary := deferredSystem(chatSystem(agentKey, c.workDir, sessionWorkDir), def)
+	proxyAddr := c.proxyAddr
+	if c.proxyAddrFn != nil {
+		proxyAddr = c.proxyAddrFn()
+	}
 	opts := agentcore.Options{
 		Provider:        c.prov,
 		SystemPrompt:    system,
 		DynamicBoundary: boundary,
-		Tools:           tools,
+		Tools:           append(tools, deepSeekTools(ws)...),
 		DeferredTools:   def.Deferred,
 		UnlockSet:       def.Unlock,
 		PermissionMode:  permission.ModeBypass,
-		EnableWebFetch:  true, // route through recording proxy for audit trail; load proxy CA to verify MITM-resigned HTTPS certs
-		WebFetchProxy:   c.proxyAddr,
+		EnableWebFetch:  true, // route via recording proxy for traces; load proxy CA to verify MITM-re-signed HTTPS certs
+		WebFetchProxy:   proxyAddr,
 		WebFetchCACert:  c.proxyCACert,
-		// Web search (optional). ddgs requires no key; brave-free requires BraveKey; tavily requires TavilyKey.
-		// WebSearchProxy is an independent egress proxy (http/https/socks5), unrelated to the traffic-recording MITM proxy; empty means direct.
-		EnableWebSearch:       ws.Enabled,
-		WebSearchBackend:      ws.Backend,
-		BraveSearchAPIKey:     ws.BraveKey,
-		TavilySearchAPIKey:    ws.TavilyKey,
-		DeepSeekSearchBaseURL: ws.DeepSeekBaseURL,
-		DeepSeekSearchAPIKey:  ws.DeepSeekAPIKey,
-		DeepSeekSearchModel:   ws.DeepSeekModel,
-		WebSearchProxy:        ws.Proxy,
-		BashEnv:               proxyEnv(c.proxyAddr, c.proxyCACert), // Bash subprocesses route through proxy and trust CA by default
-		WorkingDir:            sessionWorkDir,
-		MaxTurns:              maxTurns,
-		MaxDuration:           maxDuration,
-		Compaction:            compactionConfig(c.window),
-		Todos:                 actool.NewTodoStore(),
+		// Web search (optional). ddgs needs no key; brave-free needs BraveKey; tavily needs TavilyKey.
+		// WebSearchProxy is a separate egress proxy (http/https/socks5), unrelated to the traffic-recording MITM proxy; empty = direct.
+		EnableWebSearch:    ws.Enabled && ws.Backend != "deepseek",
+		WebSearchBackend:   ws.Backend,
+		BraveSearchAPIKey:  ws.BraveKey,
+		TavilySearchAPIKey: ws.TavilyKey,
+		WebSearchProxy:     ws.Proxy,
+		BashEnv:            proxyEnv(proxyAddr, c.proxyCACert), // Bash subprocesses default to proxy + trust CA
+		WorkingDir:         sessionWorkDir,
+		MaxTurns:           maxTurns,
+		MaxDuration:        maxDuration,
+		Compaction:         compactionConfig(c.window),
+		Todos:              actool.NewTodoStore(),
 		// large tool output spills to cmd-output/ under the session dir.
-		// Truncation cap uses the SDK default (30,000 chars in tool.Capture).
+		// Truncation limit uses SDK default (tool.Capture's 30000 chars).
 		ToolOutputDir: filepath.Join(sessionWorkDir, "cmd-output"),
-		// On hitting the step budget → SDK runs settlement: output a one-sentence summary.
-		// Prompt and wrap-up turn budget are editable in the admin UI per agent key
-		// (each custom agent has its own; empty/0 uses the generic default: 10 turns).
+		// Hit budget (turns) → SDK runs wrap-up: output one summary sentence. Prompt and wrap-up turns editable in admin per agent key (custom agents each have their own; empty/0 uses global default: 10 turns).
 		Settlement:   wrapupSettlement(agentKey, nil),
-		NonStreaming: c.nonStreaming(), // uses Provider.Complete when non-streaming is selected for this profile
-		MaxTokens:    c.maxTokens(),    // 0 = send no cap, let server default decide
+		NonStreaming: c.nonStreaming(), // when this profile selects non-streaming, use Provider.Complete
+		MaxTokens:    c.maxTokens(),    // 0 = send no limit, let server default decide
 	}
 	if c.guard != nil {
 		opts.Hooks = c.guard.Hooks()
@@ -168,7 +169,7 @@ func (c *ChatAgent) Chat(ctx context.Context, agentKey, sessionID, message strin
 		opts.Transcript = c.tx
 		opts.SessionID = sessionID
 	}
-	// Experimental feature: when enabled, noa takes over context compaction (archives are persisted centrally under <workDir>/noa/<SessionID>).
+	// Experimental: when enabled, noa takes over context compression (archives centralized in <workDir>/noa/<SessionID>, persistent).
 	enableNoa(&opts, c.noaEnabledFn, c.workDir, "chat-"+sessionID, noaWarn("chat-"+sessionID))
 	ctx = attachSideCapture(ctx, &opts)
 	s := agentcore.NewSession(opts)
@@ -189,3 +190,4 @@ func (c *ChatAgent) Chat(ctx context.Context, agentKey, sessionID, message strin
 	})
 	return text, err
 }
+

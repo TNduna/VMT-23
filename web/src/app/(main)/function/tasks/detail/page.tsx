@@ -8,6 +8,8 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { ArchiveIcon, ArrowLeftIcon, BrainIcon, CheckIcon, CircleAlertIcon, PauseIcon, PlayIcon } from "lucide-react";
 import { toast } from "sonner";
 
+import { IntelligencePanel } from "@/components/intelligence-panel";
+import { TrafficHistory } from "@/components/traffic-history";
 import { StatusBadge } from "@/components/status-badge";
 import { TaskLLMProfileChain } from "@/components/task-llm-profile-chain";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -53,13 +55,15 @@ import { SessionsTab } from "./_tabs/sessions-tab";
 const TABS = [
   { value: "sessions", label: "Sessions" },
   { value: "overview", label: "Overview" },
-  { value: "graph", label: "Exploration Graph" },
-  { value: "broadcast", label: "Broadcast Board" },
+  { value: "graph", label: "Exploration graph" },
+  { value: "broadcast", label: "Broadcast board" },
   { value: "findings", label: "Findings" },
+  { value: "intelligence", label: "Task intelligence" },
   { value: "retests", label: "Retests" },
-  { value: "assets", label: "Test Assets" },
-  { value: "coverage", label: "Coverage Graph" },
-  { value: "intercept", label: "Intercept Approval" },
+  { value: "traffic", label: "Traffic" },
+  { value: "assets", label: "Test assets" },
+  { value: "coverage", label: "Asset coverage map" },
+  { value: "intercept", label: "Interception approval" },
   { value: "report", label: "Report" },
 ];
 
@@ -81,8 +85,8 @@ function TaskLLMControl({ task, profiles, onUpdated }: { task: Task; profiles: L
 
   const chain = taskProfileIDs(task);
   const exhausted = task.llm_failover_state === "chain_exhausted";
-  // The chain can be edited in any state, including terminal states: after a task ends,
-  // main Agent conversations still use this chain, so users must be able to swap out a broken model.
+  // 任何状态都可以改链,终态也不例外:任务结束后主 Agent 对话仍走这条链,
+  // 链上模型出问题时必须能换掉,否则已完成任务就没法继续交互。
   const terminal = ["done", "failed", "timeout"].includes(task.status);
   // A null active profile on an exhausted, non-empty chain is a persisted end
   // cursor. Keep the status display honest; choosing the first profile is only
@@ -92,18 +96,18 @@ function TaskLLMControl({ task, profiles, onUpdated }: { task: Task; profiles: L
   if (task.active_llm_profile_id) activeID = String(task.active_llm_profile_id);
   const activeProfile = profiles.find((profile) => profile.id === activeID);
   const currentLabel = exhausted
-    ? "Profile chain exhausted"
-    : (activeProfile?.name ?? (activeID ? `Profile #${activeID}` : "Follow default profile"));
+    ? "Configuration chain exhausted"
+    : (activeProfile?.name ?? (activeID ? `Config #${activeID}` : "Follow default config"));
   const activeIndex = chain.indexOf(activeID);
   const backupCount = activeIndex >= 0 ? Math.max(0, chain.length - activeIndex - 1) : 0;
-  const currentTitle = [currentLabel, activeProfile?.model, backupCount > 0 ? `${backupCount} backup(s)` : ""]
+  const currentTitle = [currentLabel, activeProfile?.model, backupCount > 0 ? `${backupCount} backups` : ""]
     .filter(Boolean)
     .join(" · ");
-  let editorDescription = "Changes to the order or active profile take effect starting from the next LLM call.";
+  let editorDescription = "Adjusting the order or current configuration takes effect from the next LLM call.";
   if (terminal) editorDescription = "Task has ended; changes only affect subsequent main Agent conversations.";
   let saveLabel = "Save";
-  if (exhausted) saveLabel = "Save & Reset";
-  if (saving) saveLabel = "Saving";
+  if (exhausted) saveLabel = "Save and reset";
+  if (saving) saveLabel = "Saving…";
 
   const syncDraft = React.useCallback(() => {
     const next = taskProfileIDs(task);
@@ -134,8 +138,8 @@ function TaskLLMControl({ task, profiles, onUpdated }: { task: Task; profiles: L
       } else {
         toast.success(
           result.reopened_intents > 0
-            ? `LLM profile updated and reopened ${result.reopened_intents} quota-blocked intent(s)`
-            : "LLM profile updated",
+            ? `LLM configuration updated, and ${result.reopened_intents} quota-blocked intents restored`
+            : "LLM configuration updated",
         );
       }
       setOpen(false);
@@ -144,7 +148,7 @@ function TaskLLMControl({ task, profiles, onUpdated }: { task: Task; profiles: L
       toast.error("Update failed: " + (error as Error).message);
     } finally {
       setSaving(false);
-    };
+    }
   };
 
   return (
@@ -153,7 +157,7 @@ function TaskLLMControl({ task, profiles, onUpdated }: { task: Task; profiles: L
         <Button
           size="sm"
           variant={exhausted ? "destructive" : "outline"}
-          aria-label="View or switch task LLM profile"
+          aria-label="View or switch task LLM configuration"
           title={currentTitle}
         >
           <BrainIcon data-icon="inline-start" />
@@ -163,16 +167,16 @@ function TaskLLMControl({ task, profiles, onUpdated }: { task: Task; profiles: L
       </PopoverTrigger>
       <PopoverContent ref={popoverContentRef} align="start" className="w-[min(28rem,calc(100vw-2rem))] gap-4 p-4">
         <PopoverHeader>
-          <PopoverTitle>Task LLM Profile Chain</PopoverTitle>
+          <PopoverTitle>Task LLM configuration chain</PopoverTitle>
           <PopoverDescription>{editorDescription}</PopoverDescription>
         </PopoverHeader>
 
         {exhausted && (
           <Alert variant="destructive">
             <CircleAlertIcon />
-            <AlertTitle>Profile chain quota exhausted</AlertTitle>
+            <AlertTitle>Configuration chain quota exhausted</AlertTitle>
             <AlertDescription>
-              {task.llm_failover_reason ?? "All selected profiles were determined to have insufficient quota. Save the profile chain to reset the failover state."}
+              {task.llm_failover_reason ?? "All selected configurations are deemed quota-insufficient. Saving the configuration chain can reset the fault state."}
             </AlertDescription>
           </Alert>
         )}
@@ -209,7 +213,14 @@ function TaskDetailInner() {
   const [task, setTask] = React.useState<Task | null>(null);
   const [paused, setPaused] = React.useState(false);
   const [loaded, setLoaded] = React.useState(false);
-  const [tab, setTab] = React.useState("sessions");
+  const requestedTab = searchParams.get("tab") ?? "sessions";
+  const normalizedRequestedTab = requestedTab === "http-history" ? "traffic" : requestedTab;
+  const [tab, setTab] = React.useState(
+    TABS.some((item) => item.value === normalizedRequestedTab) ? normalizedRequestedTab : "sessions",
+  );
+  React.useEffect(() => {
+    if (TABS.some((item) => item.value === normalizedRequestedTab)) setTab(normalizedRequestedTab);
+  }, [normalizedRequestedTab]);
   const [interceptPendingCount, setInterceptPendingCount] = React.useState(0);
   const [profiles, setProfiles] = React.useState<LLMProfile[]>([]);
   const [archiving, setArchiving] = React.useState(false);
@@ -283,7 +294,7 @@ function TaskDetailInner() {
       setPaused(next);
       toast.success(next ? "Exploration paused" : "Exploration resumed");
     } catch (e) {
-      toast.error("Action failed: " + (e as Error).message);
+      toast.error("Operation failed: " + (e as Error).message);
     }
   }
 
@@ -307,7 +318,7 @@ function TaskDetailInner() {
         {loaded && (
           <Button asChild variant="outline">
             <Link href="/function/tasks">
-              <ArrowLeftIcon /> Back to Tasks
+              <ArrowLeftIcon /> Return to task list
             </Link>
           </Button>
         )}
@@ -321,7 +332,7 @@ function TaskDetailInner() {
   const canArchive = archiveLifecycleEligible && !task.archive_blocked_by_task_id;
   let archiveDisabledReason = task.queued ? "Queued tasks must be paused first" : "Running tasks must be paused first";
   if (archiveLifecycleEligible && task.archive_blocked_by_task_id) {
-    archiveDisabledReason = `Task is directly inherited by unarchived task #${task.archive_blocked_by_task_id}; archive the dependent task first`;
+    archiveDisabledReason = `Task is directly inherited by unarchived task #${task.archive_blocked_by_task_id}, archive dependency tasks first`;
   }
   const engineMode = paused ? "paused" : (task.engine_mode ?? "idle");
   let controlVariant: "default" | "secondary" | "outline" = "outline";
@@ -348,7 +359,17 @@ function TaskDetailInner() {
   );
 
   return (
-    <Tabs value={tab} onValueChange={setTab} className="flex flex-1 flex-col gap-0">
+    <Tabs
+      value={tab}
+      onValueChange={(value) => {
+        setTab(value);
+        const params = new URLSearchParams(searchParams.toString());
+        params.set("tab", value);
+        params.delete("session");
+        router.replace(`/function/tasks/detail?${params.toString()}`, { scroll: false });
+      }}
+      className="flex flex-1 flex-col gap-0"
+    >
       {/* Top fixed area */}
       <header className="sticky top-0 z-10 flex flex-col gap-2 border-b bg-background/95 px-4 py-2.5 backdrop-blur lg:px-6">
         <div className="flex items-center gap-2">
@@ -372,15 +393,15 @@ function TaskDetailInner() {
               <AlertDialogTrigger asChild>{archiveTrigger}</AlertDialogTrigger>
               <AlertDialogContent>
                 <AlertDialogHeader>
-                  <AlertDialogTitle>Archive Task #{task.id}?</AlertDialogTitle>
+                  <AlertDialogTitle>Archive task #{task.id}?</AlertDialogTitle>
                   <AlertDialogDescription>
-                    The task graph, linked records, exclusive assets and traffic, workspace files, and LLM
-                    history will be compressed into cold storage. Once archived, you can restore it from the &ldquo;Archived&rdquo; tab in the task list.
+                    Task graph, associated records, exclusive assets and traffic, working files and LLM
+                    history will be compressed into cold storage. After archiving completes, it can be restored from the "Archived" page in the task list.
                   </AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter>
                   <AlertDialogCancel>Cancel</AlertDialogCancel>
-                  <AlertDialogAction onClick={() => void archiveTask()}>Confirm Archive</AlertDialogAction>
+                  <AlertDialogAction onClick={() => void archiveTask()}>Confirm archive</AlertDialogAction>
                 </AlertDialogFooter>
               </AlertDialogContent>
             </AlertDialog>
@@ -398,6 +419,19 @@ function TaskDetailInner() {
           </Button>
         </div>
         <p className="truncate text-xs text-muted-foreground">{task.goal}</p>
+        {task.paused && task.pause_reason && (
+          <div className="flex flex-wrap items-center gap-2 text-xs text-amber-600">
+            <span>Pause reason: {task.pause_reason === "paused_by_proxy" ? "Global proxy exception" : task.pause_reason}</span>
+            {task.reconnect && <span>Reconnect {task.reconnect.attempt}/{task.reconnect.max} {task.reconnect.exhausted ? "Exhausted" : task.reconnect.next_at ? `Next at ${new Date(task.reconnect.next_at * 1000).toLocaleTimeString()}` : "Probing"}</span>}
+            {task.reconnect?.last_error && <span className="max-w-full truncate" title={task.reconnect.last_error}>Reason: {task.reconnect.last_error}</span>}
+            {task.pause_reason === "paused_by_proxy" && <Button size="sm" variant="outline" onClick={() => api.testTaskProxy(task.id).then((r) => r.ok ? (toast.success("Proxy restored, task will continue automatically"), load()) : toast.error(r.error || "Proxy probe failed")).catch((e) => toast.error((e as Error).message))}>Test proxy</Button>}
+          </div>
+        )}
+        {task.remark ? (
+          <p className="truncate text-xs text-muted-foreground" title={task.remark}>
+            Remark: {task.remark}
+          </p>
+        ) : null}
         {/* Tabs */}
         <div className="no-scrollbar min-w-0 overflow-x-auto">
           <TabsList variant="default" className="min-w-max">
@@ -418,7 +452,10 @@ function TaskDetailInner() {
       {/* Tab content */}
       <div className="flex-1 p-4 lg:p-6">
         <TabsContent value="sessions" className="mt-0">
-          <SessionsTab taskId={id} />
+          <SessionsTab key={id} taskId={id} requestedSession={searchParams.get("session") ?? ""} />
+        </TabsContent>
+        <TabsContent value="traffic" className="mt-0">
+          <TrafficHistory taskId={id} />
         </TabsContent>
         <TabsContent value="overview" className="mt-0">
           <OverviewTab taskId={id} />
@@ -428,6 +465,9 @@ function TaskDetailInner() {
         </TabsContent>
         <TabsContent value="broadcast" className="mt-0">
           <BroadcastTab taskId={id} />
+        </TabsContent>
+        <TabsContent value="intelligence" className="mt-0">
+          <IntelligencePanel scope="tasks" scopeId={id} />
         </TabsContent>
         <TabsContent value="findings" className="mt-0">
           <FindingsTab taskId={id} />

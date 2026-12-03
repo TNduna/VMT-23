@@ -131,3 +131,4 @@ func TestRecorderPersistsRawWireBodies(t *testing.T) {
 		t.Error("normalized request unexpectedly carries schemas; test no longer proves the gap")
 	}
 }
+

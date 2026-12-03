@@ -14,7 +14,7 @@ import { api } from "@/lib/api";
 import { statusMeta, toneClasses } from "@/lib/status";
 import type { NotificationChannel, NotificationDelivery } from "@/lib/types";
 
-// DeliveryList is the delivery history table: filterable by channel and status, with manual retry for failed items.
+// DeliveryList 是投递记录表：可按渠道与状态筛选，失败项可手动重发。
 export function DeliveryList({ channels }: { channels: NotificationChannel[] }) {
   const [rows, setRows] = React.useState<NotificationDelivery[]>([]);
   const [total, setTotal] = React.useState(0);
@@ -32,7 +32,7 @@ export function DeliveryList({ channels }: { channels: NotificationChannel[] }) 
         setRows(r.deliveries);
         setTotal(r.total);
       })
-      .catch((e) => toast.error("Failed to load delivery records: " + (e as Error).message))
+      .catch((e) => toast.error("Failed to read delivery records: " + (e as Error).message))
       .finally(() => setLoading(false));
   }, [channelID, state, page]);
   React.useEffect(() => {
@@ -42,10 +42,10 @@ export function DeliveryList({ channels }: { channels: NotificationChannel[] }) 
   async function retry(id: number) {
     try {
       await api.notifyRetryDelivery(id);
-      toast.success("Re-queued for delivery");
+      toast.success("Re-queued");
       load();
     } catch (e) {
-      toast.error("Retry failed: " + (e as Error).message);
+      toast.error("Resend failed: " + (e as Error).message);
     }
   }
 
@@ -95,7 +95,7 @@ export function DeliveryList({ channels }: { channels: NotificationChannel[] }) 
         <Button size="sm" variant="outline" onClick={load} disabled={loading}>
           <RefreshCwIcon className={loading ? "animate-spin" : ""} /> Refresh
         </Button>
-        <span className="text-muted-foreground ml-auto text-xs">{total} total</span>
+        <span className="text-muted-foreground ml-auto text-xs">Total {total}</span>
       </div>
 
       <Card className="py-0">
@@ -103,7 +103,7 @@ export function DeliveryList({ channels }: { channels: NotificationChannel[] }) 
           <TableHeader>
             <TableRow>
               <TableHead className="w-40">Time</TableHead>
-              <TableHead>Finding</TableHead>
+              <TableHead>Vulnerability</TableHead>
               <TableHead className="w-40">Channel</TableHead>
               <TableHead className="w-24">Status</TableHead>
               <TableHead className="w-16">Attempts</TableHead>
@@ -129,11 +129,11 @@ export function DeliveryList({ channels }: { channels: NotificationChannel[] }) 
                       <Badge variant="outline" className={toneClasses[statusMeta("severity", d.severity).tone]}>
                         {statusMeta("severity", d.severity).label}
                       </Badge>
-                      <span className="truncate text-sm">{d.title || "(Untitled)"}</span>
+                      <span className="truncate text-sm">{d.title || "(no title)"}</span>
                       {d.event_kind === "finding_status_changed" && (
-                        <Badge variant="outline" className="shrink-0">
-                          Status Changed
-                        </Badge>
+                          <Badge variant="outline" className="shrink-0">
+                            Status change
+                          </Badge>
                       )}
                     </div>
                   </TableCell>
@@ -146,10 +146,10 @@ export function DeliveryList({ channels }: { channels: NotificationChannel[] }) 
                   <TableCell className="text-muted-foreground text-sm">{d.attempts}</TableCell>
                   <TableCell className="text-muted-foreground max-w-md text-xs break-all">{d.last_error}</TableCell>
                   <TableCell>
-                    {/* Only failed/skipped items show a retry button: retrying already-sent items would cause duplicate notifications. */}
+                    {/* 只有失败/跳过的才给重发入口：已送达的重发会造成重复推送。 */}
                     {(d.state === "failed" || d.state === "skipped") && (
                       <Button size="sm" variant="outline" onClick={() => retry(d.id)}>
-                        <RotateCcwIcon /> Retry
+                        <RotateCcwIcon /> Resend
                       </Button>
                     )}
                   </TableCell>

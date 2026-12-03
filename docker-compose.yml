@@ -2,82 +2,44 @@ services:
   postgres:
     image: postgres:16-alpine
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:-vmt23}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
-      POSTGRES_DB: ${POSTGRES_DB:-vmt23}
-      # Performance tuning for local dev
-      POSTGRES_INITDB_ARGS: "-c shared_buffers=256MB -c effective_cache_size=1GB"
+      POSTGRES_USER: ${POSTGRES_USER:-cautiousmemory}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Please set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-cautiousmemory}
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-vmt23} -d ${POSTGRES_DB:-vmt23}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-cautiousmemory} -d ${POSTGRES_DB:-cautiousmemory}"]
       interval: 5s
       timeout: 3s
       retries: 10
     restart: unless-stopped
-    networks:
-      - vmt23-net
 
-  vmt23:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    image: vmt23:local
-    container_name: vmt23-main
+  cautiousmemory:
+    image: ${CAUTIOUSMEMORY_IMAGE:-ruoji6/cautiousmemory}:${CAUTIOUSMEMORY_TAG:-latest}
     depends_on:
       postgres:
         condition: service_healthy
     environment:
-      # Database connection
-      VMT23_PG_DSN: postgres://${POSTGRES_USER:-vmt23}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-vmt23}?sslmode=disable
-      ARTEX_PG_DSN: postgres://${POSTGRES_USER:-vmt23}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-vmt23}?sslmode=disable
-
-      # LLM provider configuration
+      TZ: Asia/Shanghai
+      CAUTIOUSMEMORY_PG_DSN: postgres://${POSTGRES_USER:-cautiousmemory}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-cautiousmemory}?sslmode=disable
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-      VMT23_LLM_PROVIDER: ${VMT23_LLM_PROVIDER:-}
-      VMT23_LLM_MODEL: ${VMT23_LLM_MODEL:-}
-      VMT23_LLM_BASE_URL: ${VMT23_LLM_BASE_URL:-}
-      VMT23_LLM_PROXY: ${VMT23_LLM_PROXY:-}
-      
-      # App config
-      LOG_LEVEL: ${LOG_LEVEL:-info}
-    
+      CAUTIOUSMEMORY_LLM_PROVIDER: ${CAUTIOUSMEMORY_LLM_PROVIDER:-}
+      CAUTIOUSMEMORY_LLM_MODEL: ${CAUTIOUSMEMORY_LLM_MODEL:-}
+      CAUTIOUSMEMORY_LLM_BASE_URL: ${CAUTIOUSMEMORY_LLM_BASE_URL:-}
+      CAUTIOUSMEMORY_LLM_PROXY: ${CAUTIOUSMEMORY_LLM_PROXY:-}
     ports:
-      - "8787:8787"        # Main UI (public)
-      - "127.0.0.1:8788:8788"  # Proxy (localhost only)
-    
+      - "8787:8787"
+      - "127.0.0.1:8788:8788"
     volumes:
-      - ./data:/app/data      # Persistent: SQLite + JWT key
-      - ./skills:/app/skills  # Mount skills for hot reload
-    
+      # Bind the data directory (including jwt.key, SQLite, etc.) to data/ in the project root,
+      # making it easy to inspect/backup on the host and preserving data across container rebuilds.
+      - ./data:/app/data
+      # Mount the project root skills directory into the container (overriding the built-in /app/skills in the image);
+      # skill changes take effect without rebuilding the image because the container reads the host copy.
+      - ./skills:/app/skills
     restart: unless-stopped
-    
-    # Resource limits (adjust per your hardware)
-    deploy:
-      resources:
-        limits:
-          cpus: '2'
-          memory: 2G
-        reservations:
-          cpus: '1'
-          memory: 1G
-    
-    networks:
-      - vmt23-net
-    
-    # Healthcheck for compose orchestration
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8787/api/health"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 10s
 
 volumes:
   pgdata:
-    driver: local
 
-networks:
-  vmt23-net:
-    driver: bridge

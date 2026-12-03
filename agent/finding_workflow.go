@@ -8,7 +8,7 @@ import (
 	actool "github.com/Autumn-27/norma/tool"
 )
 
-const findingIDGuidance = "\n\n**Finding ID Convention**: finding_id is the standalone finding record ID; finding_node_id is the exploration node ID. The id field in list_findings / list_task_findings / node_detail / get_task_node_detail remains the exploration node ID, and you should read the standalone ID from finding_id in the same response. get_finding_traffic / bind_finding_traffic use the standalone finding_id. The legacy update_finding_report tool still takes finding_node_id in its finding_id parameter. Do not pass the number on the first line of report_finding to traffic evidence tools, and do not guess other numbers if you encounter an ID error."
+const findingIDGuidance = "\n\n**Vulnerability ID convention**: finding_id is independent vulnerability record ID; finding_node_id is exploration node ID. list_findings / list_task_findings / node_detail / get_task_node_detail ids remain exploration node IDs, read independent number from finding_id in the same return. get_finding_traffic / bind_finding_traffic use independent finding_id. Old update_finding_report finding_id parameter still passes finding_node_id. Do not use the number on the first line of report_finding for evidence tools, and do not guess other numbers when encountering ID errors."
 
 // The server supplies the persisted setting. A missing setting/host is off.
 // Consulted at assembly and again on writes so an already-running session
@@ -53,9 +53,9 @@ func findingWorkflowTools(agentKey string, tools []actool.CoreTool) ([]actool.Co
 		note := ""
 		switch tool.Name() {
 		case "report_finding":
-			note = "\nBy default, the reporter agent verifies and binds traffic before writing the report. The reporting agent should retain verification commands, key outputs, and existing real traffic IDs with their roles in evidence so the reporter agent can cross-check against the execution trace; no extra traffic lookup is needed solely for binding. Explicit immediate binding remains supported: traffic_refs or evidence_hint_id can submit verified references (the latter reads structured references from the specified hint in this task); if any reference is invalid, the entire report call fails. Non-HTTP/TCP or uncaptured findings do not need these optional parameters. Returns finding_id and finding_node_id representing the standalone record and the exploration node respectively."
+			note = "\nDefaulted to be verified and traffic bound by report agent before writing report. Uploader retains verification commands, key outputs, existing real traffic IDs and their purposes in evidence, for report agent to cross-check execution records; no need to query packets additionally for binding. Compatible explicit immediate binding: traffic_refs or evidence_hint_id can submit verified references, the latter reads structured references of the specified hint in this task; if either is invalid, this upload fails entirely. TCP/packetless does not need these optional parameters. Returns finding_id and finding_node_id representing independent record and exploration node respectively."
 		case "add_hint", "add_task_hint":
-			note = "\nWhen handing off a confirmed vulnerability, preserve the verified traffic IDs, roles, notes, and order in traffic_refs of the corresponding hint (top-level for a single hint, or inside each hints element for a batch), and state in text which specific vulnerability it proves. Callers must not hand off only prose while discarding existing traffic references. Unverified candidates must not be passed as evidence."
+			note = "\nWhen handing off confirmed vulnerabilities, retain verified traffic ID, purpose, description and order in corresponding hint's traffic_refs (single one at top level, batch in corresponding hints elements), and in text explain the specific vulnerability it proves. Caller cannot just hand off text while discarding existing traffic references. Unverified candidates cannot be passed as evidence."
 		case "get_finding_traffic", "bind_finding_traffic", "list_findings", "list_task_findings", "node_detail", "get_task_node_detail", "update_finding_report":
 			note = findingIDGuidance
 		}
@@ -65,16 +65,16 @@ func findingWorkflowTools(agentKey string, tools []actool.CoreTool) ([]actool.Co
 	}
 	guidance := ""
 	if has["report_finding"] || has["add_task_hint"] || has["add_hint"] {
-		guidance = "\n\n**Traffic Evidence Handoff (Optional)**: Automatic binding is performed by default by the reporter agent after the finding is recorded and before writing the report. The reporting agent should retain verification commands, key outputs, and existing real traffic IDs with their roles in evidence (and pass intent_id within a task) so the reporter agent can trace them; there is no need to run extra traffic searches solely for binding. When Auto / Planner reports on behalf of an executor, do not discard the executor's existing references. add_hint / add_task_hint can hand off references via traffic_refs; explicit immediate binding also remains compatible with traffic_refs / evidence_hint_id on report_finding. For TCP or when no traffic is captured, record the finding normally — never guess IDs or re-probe solely to generate traffic captures."
+		guidance = "\n\n**Traffic evidence handoff (optional)**: automatic binding defaulted to be completed by report agent after vulnerability entry and before writing report. Uploader should retain verification commands, key outputs, existing real traffic IDs and their purposes in evidence, task carries intent_id, for report agent to trace back; no need to query packets additionally for binding. When Auto/Planner uploads on behalf, do not discard executor's existing references. add_hint / add_task_hint can hand off via traffic_refs; explicit immediate binding still compatible with report_finding's traffic_refs / evidence_hint_id. TCP or packetless normally register, cannot guess ID, nor re-probe target just to supplement packets."
 		if has["add_task_hint"] && !has["add_hint"] {
-			guidance += "\nWhen a platform conversation has no task context, do not call report_finding directly; hand off to the corresponding existing task via add_task_hint for the task agent to record, and verify the result with list_task_findings."
+			guidance += "\nWhen platform conversation has no task context, do not directly call report_finding; hand off to existing corresponding task via add_task_hint, let Task Agent register, and use list_task_findings to check results."
 		}
 		if has["prove_goal"] || has["goal_met"] {
-			guidance += "\nBefore judging a goal met, complete the reporting/handoff of existing evidence from this run. Do not finish the task or cancel Workers merely because text findings are recorded while evidence handoff is still incomplete; when no traffic exists, waiting or forced packet capture is not required."
+			guidance += "\nBefore judging goal complete, first complete upload/handoff of existing evidence in this round. Do not end task, cancel Worker just because text vulnerability is already registered before evidence handoff is complete. Packetless does not require waiting or forced packet capture."
 		}
 	}
 	if has["update_finding_report"] && has["bind_finding_traffic"] && has["get_finding_traffic"] {
-		guidance += "\n\n**Pre-Report Automatic Traffic Binding (Enabled)**: You are responsible for verifying and binding traffic for the triggered vulnerability before writing the report. First obtain the explicit finding_id and finding_node_id from the report_finding response JSON or via get_task_node_detail / list_task_findings. Read the finding details, the execution trace of the corresponding intent, and the existing evidence list, prioritizing real IDs handed off by the reporting agent. If the verification was over HTTP and traffic tools are available, use traffic_search to filter candidates and traffic_get to verify each request/response actually supports the vulnerability; domain and timestamp are only for filtering and do not prove attribution. Bind confirmed evidence in reproduction order using bind_finding_traffic(finding_id, traffic_refs), choosing baseline / proof / verification / supporting and explaining the role. Operate only on this vulnerability — do not create duplicate findings or re-probe the target. After binding succeeds, call get_finding_traffic again to get the latest version, read the required bodies, and pass the actually read version as evidence_version to update_finding_report (whose finding_id parameter still takes finding_node_id). Existing bindings do not need to be re-appended. For TCP, uncaptured traffic, unavailable tools, or when there is no exact match, skip automatic binding, write the report normally based on text/command evidence and state the reason — never guess traffic IDs just to fill bindings. If binding fails, do not claim success; keep the existing evidence and note in the report why traffic was not bound."
+		guidance += "\n\n**Automatic traffic association before report (enabled)**: You are responsible for verifying and binding traffic for vulnerabilities triggered this round, then writing the report. First obtain clear finding_id and finding_node_id from report_finding return JSON or get_task_node_detail / list_task_findings. Read vulnerability details, corresponding intent's execution records and existing evidence list, prioritize using real IDs handed off by uploader. If this verification is HTTP and traffic tools available, use traffic_search to filter candidates, then use traffic_get to verify request/response indeed support this vulnerability one by one; domain and time only used for filtering, do not prove association. Associate confirmed evidence in reproduction order using bind_finding_traffic(finding_id, traffic_refs), choose baseline / proof / verification / supporting and explain purpose. Only operate on this vulnerability, do not create duplicate vulnerabilities or re-probe targets. After binding success, re-call get_finding_traffic to get latest version, read required body, then pass actually read version as evidence_version to update_finding_report (its finding_id parameter still uses finding_node_id). Existing bindings do not need duplicate addition. TCP, not collected, tool unavailable or no exact match when, skip automatic binding, write report normally based on text/command evidence and explain reason, must not guess to fill traffic. Binding failure must not claim success; retain existing evidence and explain reason for not binding in report."
 	}
 	if guidance != "" || has["get_finding_traffic"] || has["update_finding_report"] {
 		guidance += findingIDGuidance
@@ -104,7 +104,7 @@ func stripTrafficParameters(schema map[string]any) {
 
 // HintTrafficSchema is shared by the task-local and cross-task hint tools.
 func HintTrafficSchema() map[string]any {
-	return map[string]any{"type": "array", "description": "Optional: verified traffic references corresponding to the specific vulnerability in this hint, preserving reproduction order; after handoff, report_finding can pass evidence_hint_id to carry these references.", "items": obj(map[string]any{"traffic_id": str("Real traffic ID"), "role": str("baseline / proof / verification / supporting"), "note": str("What conclusion this traffic supports")}, "traffic_id")}
+	return map[string]any{"type": "array", "description": "Optional: verified traffic references corresponding to specific vulnerabilities in this hint, order preserved; after handoff report_finding can pass evidence_hint_id carrying these references.", "items": obj(map[string]any{"traffic_id": str("real traffic ID"), "role": str("baseline / proof / verification / supporting"), "note": str("what conclusion this traffic supports")}, "traffic_id")}
 }
 
 func (t *ToolSet) findingRefsFromHint(hintID int64, explicit []db.TrafficRef) ([]db.TrafficRef, error) {
@@ -116,7 +116,7 @@ func (t *ToolSet) findingRefsFromHint(hintID int64, explicit []db.TrafficRef) ([
 		return nil, err
 	}
 	if n == nil || n.Kind != db.KindHint {
-		return nil, fmt.Errorf("evidence_hint_id=%d must be a hint node belonging to this task (inherited hints cannot be used directly for binding)", hintID)
+		return nil, fmt.Errorf("evidence_hint_id=%d must be a hint node of this task (inherited hints cannot be directly used for binding)", hintID)
 	}
 	var payload struct {
 		Refs []db.TrafficRef `json:"traffic_refs"`
@@ -126,3 +126,4 @@ func (t *ToolSet) findingRefsFromHint(hintID int64, explicit []db.TrafficRef) ([
 	}
 	return db.NormalizeTrafficRefs(append(append([]db.TrafficRef{}, explicit...), payload.Refs...))
 }
+

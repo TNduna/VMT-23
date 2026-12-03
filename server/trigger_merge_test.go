@@ -9,14 +9,14 @@ import (
 // fix: the task-context header (description + goal) is rendered ONCE per task, no
 // matter how many same-task fires are merged.
 
-const longGoal = "Obtain the protected flag for challenge f2-05 and submit it via submit_flag; the ciphertext is highly converged and the flag can only be derived from embedded binary data..." // represents that multi-thousand-word inherited fact
+const longGoal = "Obtain the protected flag for challenge f2-05 and submit it via submit_flag; the ciphertext has converged and the flag can only be derived from embedded binary data..." // represents a multi-thousand-char inherited fact
 
 func sameTaskFires(n int) []triggeredRun {
 	items := make([]triggeredRun, n)
 	for i := range items {
 		items[i] = triggeredRun{
-			agentKey: "tec_benchmark", taskID: 72, taskDesc: "f2-05 reversing", taskGoal: longGoal,
-			message: "[Triggered by tool call]\nTool: submit_flag\nInput: {...}\nOutput: {correct:false}", mergeable: true,
+			agentKey: "tec_benchmark", taskID: 72, taskDesc: "f2-05 reverse", taskGoal: longGoal,
+			message: "This round was triggered by a tool call\nTool: submit_flag\nInput: {...}\nReturn: {correct:false}", mergeable: true,
 		}
 	}
 	return items
@@ -52,7 +52,7 @@ func TestMergeAllRunsGroupsInterleavedTasks(t *testing.T) {
 	if got := strings.Count(out.message, "GOAL_B"); got != 1 {
 		t.Fatalf("task #2 goal should appear once despite interleaving, got %d", got)
 	}
-	if !strings.Contains(out.message, "across 2 tasks") {
+	if !strings.Contains(out.message, "2 tasks") {
 		t.Fatalf("header should report 2 tasks: %q", out.message)
 	}
 	if got := strings.Count(out.message, "── Trigger "); got != 4 {
@@ -83,8 +83,8 @@ func TestTaskContextHeaderEmptyForIntervalFire(t *testing.T) {
 		t.Fatalf("interval/none trigger (no task) must produce no header, got %q", h)
 	}
 	// An interval fire's message must pass through untouched.
-	item := triggeredRun{message: "Scheduled trigger body"}
-	if finalTriggerMessage(item) != "Scheduled trigger body" {
+	item := triggeredRun{message: "Scheduled trigger content"}
+	if finalTriggerMessage(item) != "Scheduled trigger content" {
 		t.Fatalf("interval fire message must pass through unchanged")
 	}
 }
@@ -92,7 +92,7 @@ func TestTaskContextHeaderEmptyForIntervalFire(t *testing.T) {
 func TestTaskContextHeaderTruncatesLongGoal(t *testing.T) {
 	huge := strings.Repeat("\u5f88", 5000)
 	h := taskContextHeader(72, "d", huge)
-	if len([]rune(h)) > 800 { // 200 desc + 500 goal + truncation markers/decorations, far smaller than 5000
+	if len([]rune(h)) > 800 { // 200 desc + 500 goal + truncation marker/framing, far below 5000
 		t.Fatalf("header should be bounded even for a huge goal, got %d runes", len([]rune(h)))
 	}
 }

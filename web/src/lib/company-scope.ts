@@ -96,9 +96,9 @@ function domainHostname(value: string): string | null {
 
 export function companyScopeRuleError(rule: CompanyScopeRule): string {
   const value = rule.value.trim();
-  if (!value) return "Please enter a scope value";
+  if (!value) return "Please fill in scope value";
   if (Array.from(value).length > MAX_COMPANY_SCOPE_VALUE_LENGTH) {
-    return `Maximum ${MAX_COMPANY_SCOPE_VALUE_LENGTH} characters`;
+    return `At most ${MAX_COMPANY_SCOPE_VALUE_LENGTH} characters`;
   }
   if (rule.kind === "domain") {
     if (/\s/.test(value)) return "Please enter a valid domain or URL without spaces";
@@ -116,17 +116,17 @@ export function companyScopeRuleError(rule: CompanyScopeRule): string {
       return "Please enter a valid domain or URL";
     }
   }
-  if (rule.kind === "ip" && ipVersion(value) === null) return "Please enter a valid IP address";
+  if (rule.kind === "ip" && ipVersion(value) === null) return "Please enter a valid IP";
   if (rule.kind === "cidr") {
     const separator = value.lastIndexOf("/");
-    if (separator <= 0) return "Please enter a CIDR subnet";
+    if (separator <= 0) return "Please enter CIDR range";
     const address = value.slice(0, separator);
     const prefixText = value.slice(separator + 1);
     const version = ipVersion(address);
-    if (version === null || !/^\d+$/.test(prefixText)) return "Please enter a CIDR subnet";
+    if (version === null || !/^\d+$/.test(prefixText)) return "Please enter CIDR range";
     const prefix = Number(prefixText);
-    if (version === 4 && (prefix < 16 || prefix > 32)) return "IPv4 CIDR prefix must be between /16 and /32";
-    if (version === 6 && (prefix < 32 || prefix > 128)) return "IPv6 CIDR prefix must be between /32 and /128";
+    if (version === 4 && (prefix < 16 || prefix > 32)) return "IPv4 range prefix must be /16 to /32";
+    if (version === 6 && (prefix < 32 || prefix > 128)) return "IPv6 range prefix must be /32 to /128";
   }
   return "";
 }
@@ -138,7 +138,7 @@ export function classifyCompanyScopeLine(
 ): CompanyScopeTextIssue {
   const value = raw.trim();
   if (Array.from(value).length > MAX_COMPANY_SCOPE_VALUE_LENGTH) {
-    return { line, error: `Maximum ${MAX_COMPANY_SCOPE_VALUE_LENGTH} characters` };
+    return { line, error: `At most ${MAX_COMPANY_SCOPE_VALUE_LENGTH} characters` };
   }
   if (preservedRule) {
     const rule = { kind: preservedRule.kind, value };
@@ -156,7 +156,7 @@ export function classifyCompanyScopeLine(
     return error ? { line, error } : { line, rule };
   }
   if (ipVersion(value) !== null) return { line, rule: { kind: "ip", value } };
-  if (looksLikeIPAddress(value)) return { line, error: "Please enter a valid IP address" };
+  if (looksLikeIPAddress(value)) return { line, error: "Please enter a valid IP" };
 
   const looksLikeDomain = value.includes("://") || (!/\s/.test(value) && value.includes("."));
   if (looksLikeDomain) {
@@ -166,7 +166,7 @@ export function classifyCompanyScopeLine(
     const error = companyScopeRuleError(rule);
     return error ? { line, error } : { line, rule };
   }
-  if (/icp|\u5907\u6848/i.test(value)) return { line, rule: { kind: "icp", value } };
+  if (/icp|备案/i.test(value)) return { line, rule: { kind: "icp", value } };
   return { line, rule: { kind: "keyword", value } };
 }
 

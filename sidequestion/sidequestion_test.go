@@ -264,3 +264,4 @@ func TestMainSideConcurrencyAndIndependentCancellation(t *testing.T) {
 		})
 	}
 }
+

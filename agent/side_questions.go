@@ -21,3 +21,4 @@ func attachSideCapture(ctx context.Context, opts *agentcore.Options) context.Con
 	ctx, opts.Deps = sidequestion.Attach(ctx, p, opts.Deps, opts.Provider)
 	return ctx
 }
+

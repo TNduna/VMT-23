@@ -29,3 +29,4 @@ func TestOverviewTextBudgetIsFairAndUTF8Safe(t *testing.T) {
 		t.Fatalf("exhausted budget returned more text: %q", tail)
 	}
 }
+

@@ -5,6 +5,7 @@ import * as React from "react";
 import { Badge } from "@/components/ui/badge";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/textarea";
+import { useTranslation } from "react-i18next";
 import type { ParsedCompanyScopeText } from "@/lib/company-scope";
 import type { CompanyScopeKind } from "@/lib/types";
 
@@ -22,7 +23,7 @@ export function ScopeTextEditor({
   onValueChange,
   parsed,
   label = "Asset Scope",
-  description = "One rule per line; automatically recognizes domains, IPs, CIDRs, ICP filings, and company keywords.",
+  description = "One per line, automatically recognizes domain, IP, CIDR, ICP filing and company keywords.",
 }: {
   id: string;
   value: string;
@@ -31,6 +32,7 @@ export function ScopeTextEditor({
   label?: string;
   description?: string;
 }) {
+  const { t } = useTranslation();
   const counts = React.useMemo(() => {
     const result = new Map<CompanyScopeKind, number>();
     for (const rule of parsed.rules) result.set(rule.kind, (result.get(rule.kind) ?? 0) + 1);
@@ -46,13 +48,13 @@ export function ScopeTextEditor({
         rows={8}
         value={value}
         aria-invalid={parsed.errors.length > 0}
-        placeholder={"example.com\n203.0.113.10\n198.51.100.0/24\nICP-12345678-1\nCompany keyword"}
+        placeholder={"example.com\n203.0.113.10\n198.51.100.0/24\nbeian12345678-1\nenterprise name keyword"}
         className="min-h-36 resize-y font-mono text-sm"
         onChange={(event) => onValueChange(event.target.value)}
       />
       {parsed.rules.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5 text-muted-foreground text-xs">
-          <span>Recognized {parsed.rules.length} rule(s)</span>
+          <span>{t("scope.recognized", { count: parsed.rules.length })}</span>
           {Object.entries(SCOPE_KIND_LABELS).map(([kind, kindLabel]) => {
             const count = counts.get(kind as CompanyScopeKind) ?? 0;
             return count > 0 ? (
@@ -67,10 +69,10 @@ export function ScopeTextEditor({
         <FieldError>
           {parsed.errors.slice(0, 5).map((item) => (
             <span key={`${item.line}-${item.error}`} className="block">
-              Line {item.line}: {item.error}
+              {t("scope.line_error", { line: item.line, error: item.error })}
             </span>
           ))}
-          {parsed.errors.length > 5 && <span className="block">{parsed.errors.length - 5} more line error(s)</span>}
+          {parsed.errors.length > 5 && <span className="block">{t("scope.more_errors", { count: parsed.errors.length - 5 })}</span>}
         </FieldError>
       )}
     </Field>

@@ -180,7 +180,7 @@ func TestCompanyScopeLimitsAndCheckedErrors(t *testing.T) {
 	if err := ValidateCompanyScopeInputBounds([]ScopeInput{{Kind: "keyword", Value: boundary + "\u754c"}}); !errors.As(err, &validationErr) {
 		t.Fatalf("oversized raw value error=%v want CompanyScopeValidationError", err)
 	}
-	// Rule count is no longer capped; only single-rule length is validated.
+	// Rule count is no longer capped; only individual entry length is validated.
 	if err := ValidateCompanyScopeInputBounds(make([]ScopeInput, 1000)); err != nil {
 		t.Fatalf("rule count should be unbounded, got %v", err)
 	}
@@ -193,7 +193,7 @@ func TestCompanyScopeLimitsAndCheckedErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer cleanupCompany(d, companyID)
-	// Previously capped at 256 rules, which companies entering IPs/domains one by one easily hit; now uncapped.
+	// Previously capped at 256 entries, which companies registering scope per IP/domain easily hit; now unbounded.
 	const bulk = 300
 	rules := make([]ScopeInput, bulk)
 	for i := range rules {

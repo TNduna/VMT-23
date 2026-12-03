@@ -5,7 +5,9 @@ import { toast } from "sonner";
 import {
   BotIcon,
   ListFilterIcon,
+  Loader2Icon,
   PencilIcon,
+  PlugZapIcon,
   PlusIcon,
   ShieldAlertIcon,
   Trash2Icon,
@@ -21,6 +23,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Field as FormField, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
@@ -61,14 +64,14 @@ import type {
   Tool,
 } from "@/lib/types";
 
-// fmtTokens formats token counts into compact notation (1.2k / 3.4M) for judge usage statistics.
+// fmtTokens 把 token 数压成紧凑写法(1.2k / 3.4M),用于审批用量统计。
 function fmtTokens(n: number): string {
   if (n >= 1_000_000) return (n / 1_000_000).toFixed(1) + "M";
   if (n >= 1000) return (n / 1000).toFixed(1) + "k";
   return String(n);
 }
 
-// JudgeStat renders a single stat tile (label + value).
+// JudgeStat 是一块统计数字(标签 + 数值)。
 function JudgeStat({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-lg border bg-muted/20 px-3 py-2">
@@ -78,7 +81,7 @@ function JudgeStat({ label, value }: { label: string; value: string }) {
   );
 }
 
-// JudgeSparkbars renders a mini bar chart of daily token consumption (input + output) over the last N days using plain divs, without a charting library.
+// JudgeSparkbars 用纯 div 画近 N 天每日消耗(输入+输出)的迷你柱图,免图表库依赖。
 function JudgeSparkbars({ daily }: { daily: JudgeDayUsage[] }) {
   const max = Math.max(1, ...daily.map((d) => d.input_tokens + d.output_tokens));
   return (
@@ -110,19 +113,19 @@ function sdkTool(key: string, description: string): Tool {
 
 const SDK_EXEC: Tool[] = [
   sdkTool("Bash",        "Execute commands in shell"),
-  sdkTool("WebFetch",    "Perform HTTP/HTTPS requests (with proxy support)"),
+  sdkTool("WebFetch",    "Send HTTP/HTTPS requests (with proxy support)"),
   sdkTool("web_search",  "Web search"),
-  sdkTool("shell_open",  "Open a persistent PTY interactive session"),
-  sdkTool("shell_send",  "Send input to an interactive session"),
-  sdkTool("shell_read",  "Read output from an interactive session"),
-  sdkTool("shell_close", "Close an interactive session"),
+  sdkTool("shell_open",  "Start a persistent PTY interactive session"),
+  sdkTool("shell_send",  "Send input to interactive session"),
+  sdkTool("shell_read",  "Read interactive session output"),
+  sdkTool("shell_close", "Close interactive session"),
   sdkTool("shell_list",  "List all interactive sessions"),
 ];
 
 const SDK_WRITE: Tool[] = [
   sdkTool("Write",     "Write file"),
   sdkTool("Edit",      "Edit file (exact replacement)"),
-  sdkTool("MultiEdit", "Batch edit file"),
+  sdkTool("MultiEdit", "Batch edit files"),
 ];
 
 const SDK_KEYS = new Set([...SDK_EXEC, ...SDK_WRITE].map((t) => t.key));
@@ -135,10 +138,10 @@ function groupTools(dbTools: Tool[]) {
     else          custom.push(t);
   }
   return [
-    { label: "Execution",     tools: SDK_EXEC },
-    { label: "Write / Edit",  tools: SDK_WRITE },
-    { label: "System Tools",  tools: sys },
-    { label: "Custom Tools",  tools: custom },
+    { label: "Execution",      tools: SDK_EXEC },
+    { label: "Write/Edit", tools: SDK_WRITE },
+    { label: "System tools",    tools: sys },
+    { label: "Custom tools",  tools: custom },
   ].filter((g) => g.tools.length > 0);
 }
 
@@ -177,7 +180,7 @@ const defaultForm = (): RuleForm => ({
 function ActionBadge({ action }: { action: InterceptAction }) {
   if (action === "allow") return <Badge variant="secondary">Allow</Badge>;
   if (action === "deny")  return <Badge variant="destructive">Deny</Badge>;
-  return <Badge variant="outline" className="border-amber-400 text-amber-600">Ask</Badge>;
+  return <Badge variant="outline" className="border-amber-400 text-amber-600">Request</Badge>;
 }
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
@@ -193,31 +196,36 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 
 // ---- LLM fallback judge card ----
 
-const FOLLOW_ACTIVE = "0"; // profile_id 0 = follow active/default profile
+const FOLLOW_ACTIVE = "0"; // profile_id 0 = follow active/default config
 
 const defaultJudge = (): JudgeConfig => ({
   enabled: false,
   profile_id: 0,
   prompt: "",
   timeout_seconds: 15,
-  fail_action: "allow",
+  retry_count: 3,
+  retry_interval_ms: 1000,
+  fail_action: "ask",
   ask_timeout_seconds: 300,
   ask_timeout_action: "deny",
+  incomplete_script_action: "model",
+  confidence_threshold: 0.55,
 });
 
 function JudgeCard() {
-  const [cfg, setCfg] = React.useState<JudgeConfig>(defaultJudge());
+  const [cfg, setCfg] = React.useState<JudgeConfig>(defaultJudge);
   const [profiles, setProfiles] = React.useState<LLMProfile[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [saving, setSaving] = React.useState(false);
   const [usage, setUsage] = React.useState<JudgeUsage | null>(null);
+  const [testing, setTesting] = React.useState(false);
 
-  // Judge usage stats: failures do not interrupt the config page, fetched only when enabled.
+  // 审批用量统计:失败不打断配置页,仅在开启时拉取。
   const loadUsage = React.useCallback(async () => {
     try {
       setUsage(await api.interceptJudgeUsage(30));
     } catch {
-      // Ignore: unavailable stats should not affect configuration editing
+      // 忽略:统计不可用不应影响配置编辑
     }
   }, []);
 
@@ -238,7 +246,7 @@ function JudgeCard() {
     load();
   }, [load]);
 
-  // Fetch judge usage stats once enabled (including when initially loaded as true).
+  // 开启后(含初次加载把开关读为 true 时)拉取审批用量统计。
   React.useEffect(() => {
     if (cfg.enabled) loadUsage();
   }, [cfg.enabled, loadUsage]);
@@ -247,12 +255,43 @@ function JudgeCard() {
     setCfg((c) => ({ ...c, ...p }));
   }
 
+  const selectedProfile = cfg.profile_id
+    ? profiles.find((p) => Number(p.id) === cfg.profile_id)
+    : profiles.find((p) => p.is_default);
+  const selectedIsJev = selectedProfile?.format === "jev";
+
+  async function testSelectedJev() {
+    if (!selectedProfile || !selectedIsJev || testing) return;
+    setTesting(true);
+    try {
+      const r = await api.testLLM(
+        "jev",
+        selectedProfile.model || "jev-latest",
+        selectedProfile.base_url ?? "",
+        "",
+        selectedProfile.proxy ?? "",
+        "",
+        "",
+        Number(selectedProfile.id),
+      );
+      if (r.ok) {
+        toast.success(`Jev connection successful · ${r.latency_ms ?? "?"}ms`, { description: r.reply ? `Verdict: ${r.reply}` : undefined });
+      } else {
+        toast.error(`Jev connection failed: ${r.error ?? "unknown"}`);
+      }
+    } catch (e) {
+      toast.error(`Jev test error: ${(e as Error).message}`);
+    } finally {
+      setTesting(false);
+    }
+  }
+
   async function save() {
     setSaving(true);
     try {
       await api.interceptSetJudgeConfig(cfg);
       toast.success("Model fallback config saved");
-      await load(); // Re-read: if prompt was cleared, repopulate with the built-in template
+      await load(); // re-read: if prompt cleared, server returns built-in template full text, refill into input
     } catch (e) {
       toast.error("Save failed: " + (e as Error).message);
     } finally {
@@ -261,7 +300,7 @@ function JudgeCard() {
   }
 
   async function restorePrompt() {
-    // Clear prompt and save → server returns the full built-in template on next read, repopulating the input.
+    // 清空提示词并保存 → 服务端下次返回内置模板全文,回填到输入框。
     setSaving(true);
     try {
       await api.interceptSetJudgeConfig({ ...cfg, prompt: "" });
@@ -277,7 +316,7 @@ function JudgeCard() {
 
   return (
     <div className="space-y-4">
-      {/* Enable toggle — standalone highlighted banner */}
+      {/* 启用开关 —— 独立高亮条 */}
       <div
         className={`flex items-center justify-between gap-3 rounded-lg border px-4 py-3 ${
           cfg.enabled ? "border-violet-400/50 bg-violet-50/40 dark:bg-violet-950/20" : "bg-muted/40"
@@ -286,27 +325,27 @@ function JudgeCard() {
         <div className="flex items-center gap-2.5">
           <BotIcon className={`h-5 w-5 shrink-0 ${cfg.enabled ? "text-violet-600" : "text-muted-foreground"}`} />
           <div>
-            <p className="text-sm font-semibold leading-tight">Model Fallback Judge</p>
+            <p className="text-sm font-semibold leading-tight">Model fallback approval</p>
             <p className="text-xs text-muted-foreground mt-0.5">
-              Commands within the <span className="font-medium text-foreground">interception scope</span> that <span className="font-medium text-foreground">do not match any interception rule</span> are evaluated semantically by a model (Allow / Ask / Deny)
+              Within <span className="font-medium text-foreground">intercept scope</span>, and when <span className="font-medium text-foreground">no intercept rule matches</span>, the model performs semantic judgment (allow / ask human / intercept)
             </p>
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          <span className="text-xs text-muted-foreground">{cfg.enabled ? "Enabled" : "Disabled"}</span>
+          <span className="text-xs text-muted-foreground">{cfg.enabled ? "Enabled" : "Not enabled"}</span>
           <Switch checked={cfg.enabled} disabled={loading} onCheckedChange={(v) => patch({ enabled: v })} />
         </div>
       </div>
 
-      {/* Judge token usage statistics (globally accumulated, separate from per-profile stats) */}
+      {/* 审批 Token 用量统计(全局累计,独立于各模型配置) */}
       {cfg.enabled && usage && (
         <Card>
           <CardContent className="p-4">
             <div className="mb-3 flex items-center justify-between">
               <div>
-                <p className="text-sm font-medium">Judge Token Usage</p>
-                <p className="text-xs text-muted-foreground">
-                  Cumulative usage for the model fallback judge, metered separately (worker=judge) from individual model profile stats
+            <p className="text-sm font-medium">Approval token consumption</p>
+            <p className="text-xs text-muted-foreground">
+              Model fallback approval cumulative usage, metered separately (worker=judge), not mixed with per-model config stats
                 </p>
               </div>
               <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={loadUsage}>
@@ -314,16 +353,16 @@ function JudgeCard() {
               </Button>
             </div>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-              <JudgeStat label="Judge Calls" value={usage.calls.toLocaleString()} />
-              <JudgeStat label="Input Tokens" value={fmtTokens(usage.input_tokens)} />
-              <JudgeStat label="Output Tokens" value={fmtTokens(usage.output_tokens)} />
-              <JudgeStat label="Cache Read" value={fmtTokens(usage.cache_read_tokens)} />
-              <JudgeStat label="Cache Write" value={fmtTokens(usage.cache_write_tokens)} />
+              <JudgeStat label="Approval calls" value={usage.calls.toLocaleString()} />
+              <JudgeStat label="Input tokens" value={fmtTokens(usage.input_tokens)} />
+              <JudgeStat label="Output tokens" value={fmtTokens(usage.output_tokens)} />
+              <JudgeStat label="Cache read" value={fmtTokens(usage.cache_read_tokens)} />
+              <JudgeStat label="Cache write" value={fmtTokens(usage.cache_write_tokens)} />
             </div>
             {usage.daily.length > 0 && (
               <div className="mt-4">
                 <p className="mb-2 text-[10px] uppercase tracking-wider text-muted-foreground">
-                  Daily usage over last 30 days (Input + Output)
+                  Last 30 days daily consumption (input + output)
                 </p>
                 <JudgeSparkbars daily={usage.daily} />
               </div>
@@ -334,48 +373,70 @@ function JudgeCard() {
 
       {cfg.enabled && (
         <div className="grid gap-4 lg:grid-cols-5">
-          {/* Left: Prompt editor (expanded directly, main area) */}
+          {/* 左:提示词编辑器(直接展开,主区域) */}
           <Card className="lg:col-span-3">
-            <CardContent className="flex h-full flex-col gap-2 p-4">
+            <CardContent className="flex min-h-0 flex-1 flex-col gap-2 p-4">
               <div className="flex items-center justify-between">
                 <div>
-                  <p className="text-sm font-medium">Judge Prompt</p>
-                  <p className="text-xs text-muted-foreground">The model uses this prompt to decide ALLOW / ASK / DENY; directly editable</p>
+                <p className="text-sm font-medium">Approval prompt</p>
+                <p className="text-xs text-muted-foreground">The model judges ALLOW / ASK / DENY based on this, editable directly; when Jev is selected, custom content serves as System One's supplementary policy/instructions, default template uses built-in Jev criteria</p>
                 </div>
                 <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={restorePrompt} disabled={saving}>
-                  Restore Default Template
+                  Restore default template
                 </Button>
               </div>
               <Textarea
-                className="min-h-[22rem] flex-1 resize-none font-mono text-xs leading-relaxed"
+                className="field-sizing-fixed min-h-[22rem] max-h-[none] flex-1 resize-none font-mono text-xs leading-relaxed"
                 value={cfg.prompt}
                 onChange={(e) => patch({ prompt: e.target.value })}
-                placeholder="Leave empty to use built-in template"
+                placeholder="Leave blank to use built-in template"
                 spellCheck={false}
               />
-              <p className="text-right text-[11px] text-muted-foreground">{cfg.prompt.length} chars</p>
+              <p className="text-right text-[11px] text-muted-foreground">{cfg.prompt.length} characters</p>
             </CardContent>
           </Card>
 
-          {/* Right: Judge parameters (settings column) */}
+          {/* 右:判定参数(设置栏) */}
           <Card className="lg:col-span-2">
             <CardContent className="space-y-5 p-4">
               <div className="space-y-4">
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Judge Model &amp; Policy</p>
-                <Field label="Judge Model">
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Verdict model and strategy</p>
+                <Field label="Approval model">
                   <Select value={String(cfg.profile_id || 0)} onValueChange={(v) => patch({ profile_id: Number(v) })}>
                     <SelectTrigger><SelectValue /></SelectTrigger>
                     <SelectContent>
-                      <SelectItem value={FOLLOW_ACTIVE}>Follow Active Profile</SelectItem>
+                      <SelectItem value={FOLLOW_ACTIVE}>Follow active config</SelectItem>
                       {profiles.map((p) => (
                         <SelectItem key={p.id} value={p.id}>
-                          {p.name} ({p.model})
+                          {p.name} ({p.model}){p.format === "jev" ? " · Jev / System One" : ""}
                         </SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
+                  {selectedIsJev && (
+                    <Button type="button" variant="outline" size="sm" onClick={() => void testSelectedJev()} disabled={testing}>
+                      {testing ? <Loader2Icon className="animate-spin" /> : <PlugZapIcon />}
+                      {testing ? "Testing…" : "Test connection"}
+                    </Button>
+                  )}
                 </Field>
-                <Field label="Model Evaluation Timeout (seconds)">
+                {selectedIsJev && (
+                  <Field label="Jev low confidence threshold">
+                    <Input
+                      type="number"
+                      min={0}
+                      max={1}
+                      step={0.01}
+                      value={cfg.confidence_threshold ?? 0.55}
+                      onChange={(e) => {
+                        const n = Number(e.target.value);
+                        if (Number.isFinite(n) && n >= 0 && n <= 1) patch({ confidence_threshold: n });
+                      }}
+                    />
+                    <p className="text-xs text-muted-foreground">Confidence below this value automatically routes to human; 0 means no confidence-based routing, default 0.55.</p>
+                  </Field>
+                )}
+                <Field label="Per model verdict timeout (seconds)">
                   <Input
                     type="number"
                     min={1}
@@ -386,13 +447,66 @@ function JudgeCard() {
                     }}
                   />
                 </Field>
-                <Field label="On Model Failure (error / timeout / unparseable)">
+                <FieldGroup>
+                  <FormField>
+                    <FieldLabel htmlFor="judge-retry-count">Failure retry count</FieldLabel>
+                    <Input
+                      id="judge-retry-count"
+                      type="number"
+                      min={0}
+                      max={20}
+                      step={1}
+                      value={cfg.retry_count}
+                      onChange={(e) => {
+                        const n = Number(e.target.value);
+                        if (Number.isInteger(n) && n >= 0 && n <= 20) patch({ retry_count: n });
+                      }}
+                      aria-describedby="judge-retry-count-hint"
+                    />
+                    <FieldDescription id="judge-retry-count-hint">
+                      Extra 0–20 retries after first approval failure, 0 means no retry. Retry on error, timeout, or unparseable verdict; immediately ends after normal allow, route-to-human, or deny.
+                    </FieldDescription>
+                  </FormField>
+                  <FormField data-disabled={cfg.retry_count === 0}>
+                    <FieldLabel htmlFor="judge-retry-interval">Retry interval (milliseconds)</FieldLabel>
+                    <Input
+                      id="judge-retry-interval"
+                      type="number"
+                      min={0}
+                      max={3600000}
+                      step={1}
+                      value={cfg.retry_interval_ms}
+                      disabled={cfg.retry_count === 0}
+                      onChange={(e) => {
+                        const n = Number(e.target.value);
+                        if (Number.isInteger(n) && n >= 0 && n <= 3600000) patch({ retry_interval_ms: n });
+                      }}
+                      aria-describedby="judge-retry-interval-hint"
+                    />
+                    <FieldDescription id="judge-retry-interval-hint">
+                      Default 1000 ms, 0 means immediate retry. Each approval has independent timeout; after all attempts fail, execute the failure strategy below. Connect and empty-response retries in model config still apply within each approval.
+                    </FieldDescription>
+                  </FormField>
+                </FieldGroup>
+                <Field label="On model failure (after retries exhausted)">
                   <Select value={cfg.fail_action} onValueChange={(v) => patch({ fail_action: v as JudgeConfig["fail_action"] })}>
                     <SelectTrigger><SelectValue /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="allow">Allow</SelectItem>
-                      <SelectItem value="ask">Escalate to Manual Approval</SelectItem>
+                      <SelectItem value="ask">Route to human approval</SelectItem>
                       <SelectItem value="deny">Deny</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </Field>
+                <Field label="When script snapshot is incomplete">
+                  <Select
+                    value={cfg.incomplete_script_action}
+                    onValueChange={(v) => patch({ incomplete_script_action: v as JudgeConfig["incomplete_script_action"] })}
+                  >
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="ask">Route to human review</SelectItem>
+                      <SelectItem value="model">Continue to model review (default)</SelectItem>
                     </SelectContent>
                   </Select>
                 </Field>
@@ -401,8 +515,8 @@ function JudgeCard() {
               <Separator />
 
               <div className="space-y-4">
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Manual Approval (when model returns &ldquo;ASK&rdquo;)</p>
-                <Field label="Approval Wait Timeout (seconds)">
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Manual approval (when model verdicts "route to human")</p>
+                <Field label="Approval wait timeout (seconds)">
                   <Input
                     type="number"
                     min={5}
@@ -413,7 +527,7 @@ function JudgeCard() {
                     }}
                   />
                 </Field>
-                <Field label="Default Action on Timeout">
+                <Field label="Default action after timeout">
                   <Select value={cfg.ask_timeout_action} onValueChange={(v) => patch({ ask_timeout_action: v as JudgeConfig["ask_timeout_action"] })}>
                     <SelectTrigger><SelectValue /></SelectTrigger>
                     <SelectContent>
@@ -430,7 +544,7 @@ function JudgeCard() {
 
       <div className="flex justify-end">
         <Button size="sm" onClick={save} disabled={saving || loading}>
-          {saving ? "Saving…" : "Save Config"}
+          {saving ? "Saving…" : "Save config"}
         </Button>
       </div>
     </div>
@@ -447,7 +561,7 @@ export default function InterceptPage() {
   const [form, setForm]       = React.useState<RuleForm>(defaultForm());
   const [saving, setSaving]   = React.useState(false);
   const [regexErr, setRegexErr] = React.useState("");
-  const [regexWarn, setRegexWarn] = React.useState(false); // true = unparseable by JS RegExp, but potentially valid Go RE2 syntax
+  const [regexWarn, setRegexWarn] = React.useState(false); // true = JS 无法解析但可能是合法 Go 语法
 
   // ---- tool scope dialog ----
   const [scopeOpen, setScopeOpen]       = React.useState(false);
@@ -455,7 +569,7 @@ export default function InterceptPage() {
   const [enabledTools, setEnabledTools] = React.useState<Set<string>>(new Set());
   const [scopeLoading, setScopeLoading] = React.useState(false);
   const [scopeSaving, setScopeSaving]   = React.useState(false);
-  const [scopeTools, setScopeTools]     = React.useState<string[]>([]); // Header banner: tools currently in interception scope
+  const [scopeTools, setScopeTools]     = React.useState<string[]>([]); // 页头信息条:当前进入拦截的工具
 
   // ---- data ----
 
@@ -464,7 +578,7 @@ export default function InterceptPage() {
       const cfg = await api.interceptGetToolConfig();
       setScopeTools(cfg.enabled_tools);
     } catch {
-      // Info banner is non-critical; fail silently
+      // 信息条非关键,失败静默
     }
   }, []);
 
@@ -473,7 +587,7 @@ export default function InterceptPage() {
       const r = await api.interceptRules();
       setRules(r);
     } catch {
-      toast.error("Failed to load interception rules");
+      toast.error("Failed to load intercept rules");
     } finally {
       setLoading(false);
     }
@@ -488,8 +602,8 @@ export default function InterceptPage() {
       setRegexErr("");
       setRegexWarn(false);
     } catch {
-      // JS RegExp does not support Go RE2 extended syntax (such as inline flags like (?i)).
-      // Failing preview validation here does not mean it's invalid in Go; defer final validation to the server.
+      // JS RegExp doesn't support Go RE2 extended syntax (e.g. (?i) inline flag).
+      // This is just preview validation failure, doesn't mean Go side is invalid; leave final validation to server.
       setRegexErr("");
       setRegexWarn(true);
     }
@@ -526,7 +640,6 @@ export default function InterceptPage() {
     setSaving(true);
     try {
       if (editing) {
-        await api.updateInterceptRule(editing.id, form);
         toast.success("Rule updated");
       } else {
         await api.createInterceptRule(form);
@@ -570,7 +683,7 @@ export default function InterceptPage() {
       setAllTools(tools);
       setEnabledTools(new Set(cfg.enabled_tools));
     } catch (e) {
-      toast.error("Failed to load: " + (e as Error).message);
+      toast.error("Load failed: " + (e as Error).message);
     } finally {
       setScopeLoading(false);
     }
@@ -588,7 +701,7 @@ export default function InterceptPage() {
     setScopeSaving(true);
     try {
       await api.interceptSetToolConfig([...enabledTools]);
-      toast.success("Interception scope saved");
+      toast.success("Intercept scope saved");
       setScopeTools([...enabledTools]);
       setScopeOpen(false);
     } catch (e) {
@@ -609,14 +722,14 @@ export default function InterceptPage() {
       <div className="flex items-center gap-2.5">
         <ShieldAlertIcon className="h-5 w-5 shrink-0" />
         <div>
-          <h1 className="text-lg font-semibold leading-tight">Command Interception</h1>
+          <h1 className="text-lg font-semibold leading-tight">Command intercept</h1>
           <p className="text-sm text-muted-foreground mt-0.5">
-            Match tool executions against interception rules before running; unmatched commands can be evaluated by the model fallback judge
+            Match intercept rules before tool execution; unmatched commands can be routed to model fallback judgment
           </p>
         </div>
       </div>
 
-      {/* ---- Interception scope banner (shared by rule matching and model fallback: tools outside scope bypass both) ---- */}
+      {/* ---- 拦截范围信息条（规则匹配与模型兜底共用：不在范围内的工具两者都不介入）---- */}
       <div
         className={`flex items-center justify-between gap-3 rounded-lg border px-4 py-2.5 ${
           scopeTools.length === 0
@@ -626,15 +739,15 @@ export default function InterceptPage() {
       >
         <div className="flex min-w-0 items-center gap-2 text-sm">
           <ListFilterIcon className="h-4 w-4 shrink-0 text-muted-foreground" />
-          <span className="shrink-0 font-medium">Interception Scope</span>
+          <span className="shrink-0 font-medium">Intercept scope</span>
           {scopeTools.length === 0 ? (
             <span className="text-amber-700 dark:text-amber-500">
-              No tools enabled — neither interception rules nor the model fallback judge will take effect
+              No tools enabled — intercept rules and model fallback will not take effect
             </span>
           ) : (
             <>
               <Badge variant="secondary" className="shrink-0">{scopeTools.length} tools</Badge>
-              <span className="truncate text-muted-foreground" title={scopeTools.join(", ")}>
+              <span className="truncate text-muted-foreground" title={scopeTools.join("、")}>
                 {scopeTools.join(", ")}
               </span>
             </>
@@ -647,25 +760,25 @@ export default function InterceptPage() {
           onClick={openScope}
         >
           <ListFilterIcon className="h-4 w-4" />
-          Configure Scope
+          Adjust scope
         </Button>
       </div>
 
       <Tabs defaultValue="rules" className="flex-1">
         <TabsList>
-          <TabsTrigger value="rules">Interception Rules</TabsTrigger>
-          <TabsTrigger value="judge">Model Judge</TabsTrigger>
+          <TabsTrigger value="rules">Intercept rules</TabsTrigger>
+          <TabsTrigger value="judge">Model config</TabsTrigger>
         </TabsList>
 
-        {/* ---- tab: Interception Rules ---- */}
+        {/* ---- tab: 拦截规则 ---- */}
         <TabsContent value="rules" className="mt-4 flex flex-col gap-4">
           <div className="flex items-center justify-between gap-3">
             <p className="text-xs text-muted-foreground">
-              Evaluated in descending priority order (higher numbers first); the first matching rule takes effect
+              Match in priority order (higher number = higher priority), first matching rule takes effect
             </p>
             <Button onClick={openNew} size="sm" className="shrink-0">
               <PlusIcon className="h-4 w-4" />
-              New Rule
+              New rule
             </Button>
           </div>
 
@@ -679,7 +792,7 @@ export default function InterceptPage() {
               <p className="text-sm text-muted-foreground">No rules yet</p>
               <Button size="sm" variant="outline" onClick={openNew}>
                 <PlusIcon className="h-4 w-4" />
-                Create First Rule
+                Create first rule
               </Button>
             </div>
           ) : (
@@ -691,7 +804,7 @@ export default function InterceptPage() {
                   <TableHead className="w-[90px]">Target</TableHead>
                   <TableHead className="w-[80px]">Type</TableHead>
                   <TableHead>Pattern</TableHead>
-                  <TableHead className="w-[72px]">Action</TableHead>
+                  <TableHead className="w-[72px]">Strategy</TableHead>
                   <TableHead className="w-[64px] text-center">Enabled</TableHead>
                   <TableHead className="w-[80px]" />
                 </TableRow>
@@ -705,7 +818,7 @@ export default function InterceptPage() {
                     <TableCell className="font-medium text-sm">{rule.name}</TableCell>
                     <TableCell>
                       <span className="text-xs text-muted-foreground">
-                        {rule.match_target === "tool_name" ? "Tool Name" : "Tool Input"}
+                        {rule.match_target === "tool_name" ? "Tool name" : "Input content"}
                       </span>
                     </TableCell>
                     <TableCell>
@@ -753,7 +866,7 @@ export default function InterceptPage() {
           </Card>
         </TabsContent>
 
-        {/* ---- tab: Model Judge ---- */}
+        {/* ---- tab: 模型配置 ---- */}
         <TabsContent value="judge" className="mt-4">
           <JudgeCard />
         </TabsContent>
@@ -763,9 +876,9 @@ export default function InterceptPage() {
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetContent side="right" className="flex flex-col gap-0 p-0 sm:max-w-md">
           <SheetHeader className="border-b px-6 py-4">
-            <SheetTitle>{editing ? "Edit Rule" : "New Rule"}</SheetTitle>
+            <SheetTitle>{editing ? "Edit rule" : "New rule"}</SheetTitle>
             <SheetDescription className="text-xs">
-              Higher priority numbers match first; the first matching rule takes effect and remaining rules are skipped
+              Higher priority matches first; first matching rule takes effect, subsequent ones skipped
             </SheetDescription>
           </SheetHeader>
 
@@ -778,7 +891,7 @@ export default function InterceptPage() {
               />
             </Field>
 
-            <Field label="Priority (higher numbers match first)">
+            <Field label="Priority (higher number = matches first)">
               <Input
                 type="number"
                 value={form.priority}
@@ -788,28 +901,28 @@ export default function InterceptPage() {
 
             <Separator />
 
-            <Field label="Match Target">
+            <Field label="Match target">
               <Select
                 value={form.match_target}
                 onValueChange={(v) => set({ match_target: v as RuleForm["match_target"] })}
               >
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="tool_name">Tool Name (tool_name)</SelectItem>
-                  <SelectItem value="tool_input">Tool Input (tool_input JSON)</SelectItem>
+                  <SelectItem value="tool_name">Tool name (tool_name)</SelectItem>
+                  <SelectItem value="tool_input">Input content (tool_input JSON)</SelectItem>
                 </SelectContent>
               </Select>
             </Field>
 
-            <Field label="Match Type">
+            <Field label="Match type">
               <Select
                 value={form.match_type}
                 onValueChange={(v) => set({ match_type: v as RuleForm["match_type"] })}
               >
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="string">Substring Match</SelectItem>
-                  <SelectItem value="regex">Regular Expression</SelectItem>
+                  <SelectItem value="string">String contains</SelectItem>
+                  <SelectItem value="regex">Regular expression</SelectItem>
                 </SelectContent>
               </Select>
             </Field>
@@ -825,28 +938,28 @@ export default function InterceptPage() {
                 <p className="text-xs text-destructive mt-1">{regexErr}</p>
               )}
               {regexWarn && (
-                <p className="text-xs text-amber-600 mt-1">Contains Go RE2 extended syntax (e.g. <code className="font-mono">(?i)</code>); cannot be previewed in browser and will be validated by the server on submit</p>
+                <p className="text-xs text-amber-600 mt-1">Contains Go RE2 extended syntax (e.g. <code className="font-mono">(?i)</code>), browser cannot preview, validated by server after submission</p>
               )}
             </Field>
 
             <Separator />
 
-            <Field label="Action">
-              <Select
-                value={form.action}
-                onValueChange={(v) => set({ action: v as InterceptAction })}
-              >
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="allow">Allow — Pass through immediately and skip subsequent rules</SelectItem>
-                  <SelectItem value="deny">Deny — Block execution and return rejection message to the model</SelectItem>
-                  <SelectItem value="ask">Ask User — Pause and wait for approval</SelectItem>
-                </SelectContent>
-              </Select>
+              <Field label="Intercept strategy">
+                <Select
+                  value={form.action}
+                  onValueChange={(v) => set({ action: v as InterceptAction })}
+                >
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="allow">Allow — pass through directly, skip subsequent rules</SelectItem>
+                    <SelectItem value="deny">Deny — block, return rejection message to model</SelectItem>
+                    <SelectItem value="ask">Request from user — wait for approval</SelectItem>
+                  </SelectContent>
+                </Select>
             </Field>
 
             {form.action !== "allow" && (
-              <Field label={form.action === "deny" ? "Rejection Message (returned to model)" : "Approval Note (optional)"}>
+              <Field label={form.action === "deny" ? "Rejection message (returned to model)" : "Approval description (optional)"}>
                 <Textarea
                   placeholder={form.action === "deny" ? "Operation blocked by security policy" : ""}
                   value={form.message}
@@ -862,8 +975,8 @@ export default function InterceptPage() {
                 <Separator />
                 <div className="flex items-center justify-between">
                   <div>
-                    <p className="text-sm font-medium">Enable Approval Timeout</p>
-                    <p className="text-xs text-muted-foreground">Automatically resolve when timeout expires</p>
+                    <p className="text-sm font-medium">Enable approval timeout</p>
+                    <p className="text-xs text-muted-foreground">Auto-disposition after timeout, no longer waiting</p>
                   </div>
                   <Switch
                     checked={form.timeout_enabled}
@@ -884,15 +997,15 @@ export default function InterceptPage() {
                         }}
                       />
                     </Field>
-                    <Field label="Timeout Action">
+                    <Field label="Timeout action">
                       <Select
                         value={form.timeout_action}
                         onValueChange={(v) => set({ timeout_action: v as "deny" | "allow" })}
                       >
                         <SelectTrigger className="w-32"><SelectValue /></SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="deny">Auto Deny</SelectItem>
-                          <SelectItem value="allow">Auto Allow</SelectItem>
+                          <SelectItem value="deny">Auto deny</SelectItem>
+                          <SelectItem value="allow">Auto allow</SelectItem>
                         </SelectContent>
                       </Select>
                     </Field>
@@ -926,12 +1039,12 @@ export default function InterceptPage() {
       <Dialog open={scopeOpen} onOpenChange={setScopeOpen}>
         <DialogContent className="sm:max-w-lg flex flex-col overflow-hidden p-0 gap-0" style={{ maxHeight: "min(80vh, 560px)" }}>
           <DialogHeader className="shrink-0 border-b px-6 py-4">
-            <DialogTitle className="flex items-center gap-2">
-              <ListFilterIcon className="h-4 w-4" />
-              Interception Scope
-            </DialogTitle>
-            <DialogDescription className="text-xs">
-              Only tools enabled here are evaluated against interception rules; all other tools pass through directly
+              <DialogTitle className="flex items-center gap-2">
+                <ListFilterIcon className="h-4 w-4" />
+                Intercept scope
+              </DialogTitle>
+              <DialogDescription className="text-xs">
+                Only enabled intercept tools enter rule matching; others pass through directly
             </DialogDescription>
           </DialogHeader>
 

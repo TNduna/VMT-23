@@ -7,26 +7,9 @@ import { PlusIcon, Trash2Icon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { useTranslation } from "react-i18next";
 import type { AssetInterceptKind, AssetInterceptRuleInput } from "@/lib/types";
 
-// Use NativeSelect (native <select>) instead of shadcn Select: this editor is used inside a Sheet drawer,
-// where shadcn Select portals its dropdown to body and clicking outside triggers the drawer's "close on outside click" prematurely; native dropdowns avoid this.
-export const ASSET_INTERCEPT_KIND_OPTIONS: {
-  value: AssetInterceptKind;
-  label: string;
-  placeholder: string;
-}[] = [
-  { value: "exact_domain", label: "Domain (exact)", placeholder: "example.gov.cn" },
-  { value: "exact_ip", label: "IP (exact)", placeholder: "203.0.113.10" },
-  { value: "exact_url", label: "URL (exact)", placeholder: "https://example.com/login" },
-  { value: "fuzzy_domain", label: "Domain (fuzzy)", placeholder: ".gov.cn" },
-  { value: "fuzzy_ip", label: "IP (fuzzy)", placeholder: "203.0.113." },
-  { value: "fuzzy_url", label: "URL (fuzzy)", placeholder: "/admin" },
-  { value: "cidr", label: "CIDR subnet", placeholder: "192.168.0.0/16" },
-];
-
-// AssetInterceptRulesEditor is a controlled multi-row editor for block/allow rules (Block/Allow +
-// kind + pattern + note) with no built-in persistence — the parent decides when to submit.
 export function AssetInterceptRulesEditor({
   value,
   onChange,
@@ -34,6 +17,22 @@ export function AssetInterceptRulesEditor({
   value: AssetInterceptRuleInput[];
   onChange: (v: AssetInterceptRuleInput[]) => void;
 }) {
+  const { t } = useTranslation();
+
+  const ASSET_INTERCEPT_KIND_OPTIONS: {
+    value: AssetInterceptKind;
+    label: string;
+    placeholder: string;
+  }[] = [
+    { value: "exact_domain", label: t("intercept.exact_domain"), placeholder: "example.gov.cn" },
+    { value: "exact_ip", label: t("intercept.exact_ip"), placeholder: "203.0.113.10" },
+    { value: "exact_url", label: t("intercept.exact_url"), placeholder: "https://example.com/login" },
+    { value: "fuzzy_domain", label: t("intercept.fuzzy_domain"), placeholder: ".gov.cn" },
+    { value: "fuzzy_ip", label: t("intercept.fuzzy_ip"), placeholder: "203.0.113." },
+    { value: "fuzzy_url", label: t("intercept.fuzzy_url"), placeholder: "/admin" },
+    { value: "cidr", label: t("intercept.cidr"), placeholder: "192.168.0.0/16" },
+  ];
+
   function update(i: number, patch: Partial<AssetInterceptRuleInput>) {
     onChange(value.map((r, idx) => (idx === i ? { ...r, ...patch } : r)));
   }
@@ -48,7 +47,6 @@ export function AssetInterceptRulesEditor({
       {value.map((r, i) => {
         const ph = ASSET_INTERCEPT_KIND_OPTIONS.find((o) => o.value === r.kind)?.placeholder ?? "";
         return (
-          // biome-ignore lint/suspicious/noArrayIndexKey: rows have no stable id; index-controlled is sufficient
           <div key={i} className="flex items-center gap-2">
             <NativeSelect
               size="sm"
@@ -56,8 +54,8 @@ export function AssetInterceptRulesEditor({
               value={r.action}
               onChange={(e) => update(i, { action: e.target.value as "block" | "allow" })}
             >
-              <NativeSelectOption value="block">Block</NativeSelectOption>
-              <NativeSelectOption value="allow">Allow</NativeSelectOption>
+              <NativeSelectOption value="block">{t("intercept.block")}</NativeSelectOption>
+              <NativeSelectOption value="allow">{t("intercept.allow")}</NativeSelectOption>
             </NativeSelect>
             <NativeSelect
               size="sm"
@@ -79,7 +77,7 @@ export function AssetInterceptRulesEditor({
             />
             <Input
               className="w-[120px] shrink-0"
-              placeholder="Note (optional)"
+              placeholder={t("intercept.note_placeholder")}
               value={r.note}
               onChange={(e) => update(i, { note: e.target.value })}
             />
@@ -96,7 +94,7 @@ export function AssetInterceptRulesEditor({
         );
       })}
       <Button type="button" size="sm" variant="outline" className="w-fit" onClick={add}>
-        <PlusIcon className="size-4" /> Add Rule
+        <PlusIcon className="size-4" /> {t("intercept.add_rule")}
       </Button>
     </div>
   );

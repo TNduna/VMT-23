@@ -71,3 +71,4 @@ func TestMeterToolFailureDoesNotBreakInvocation(t *testing.T) {
 		t.Fatalf("delegate calls: want 1, got %d", calls)
 	}
 }
+

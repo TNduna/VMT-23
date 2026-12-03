@@ -72,7 +72,7 @@ func isGoRunDir(dir string) bool {
 }
 
 // Path returns the config file path. Resolution order:
-//  1. env ARTEX_CONFIG (explicit override)
+//  1. env VMT23_CONFIG / ARTEX_CONFIG / CAUTIOUSMEMORY_CONFIG (explicit override)
 //  2. ./config.json in the current working directory (running from the project
 //     dir — robust no matter where `go run` placed the temp/cached binary)
 //  3. config.json next to the executable (a distributed binary keeps it beside)
@@ -80,11 +80,10 @@ func isGoRunDir(dir string) bool {
 // The first existing file wins. If none exist, the CWD path is returned so the
 // "not found" message points at the project dir the user most likely expected.
 func Path() string {
-	if v := strings.TrimSpace(os.Getenv("VMT23_CONFIG")); v != "" {
-		return v
-	}
-	if v := strings.TrimSpace(os.Getenv("ARTEX_CONFIG")); v != "" {
-		return v
+	for _, key := range []string{"VMT23_CONFIG", "ARTEX_CONFIG", "CAUTIOUSMEMORY_CONFIG"} {
+		if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+			return v
+		}
 	}
 	var candidates []string
 	if cwd, err := os.Getwd(); err == nil {
@@ -113,19 +112,23 @@ func Load() Config {
 
 // SkillDir returns the skill root directory with precedence:
 //
-//	env ARTEX_SKILL_DIR  >  config file (skill_dir)  >  BaseDir()/skills
+//	env VMT23_SKILL_DIR / ARTEX_SKILL_DIR / CAUTIOUSMEMORY_SKILL_DIR  >  config file (skill_dir)  >  BaseDir()/skills
 //
 // The directory is created if it does not exist.
 func SkillDir() string {
 	var d string
-	if v := strings.TrimSpace(os.Getenv("VMT23_SKILL_DIR")); v != "" {
-		d = v
-	} else if v := strings.TrimSpace(os.Getenv("ARTEX_SKILL_DIR")); v != "" {
-		d = v
-	} else if v := strings.TrimSpace(Load().SkillDir); v != "" {
-		d = v
-	} else {
-		d = filepath.Join(BaseDir(), "skills")
+	for _, key := range []string{"VMT23_SKILL_DIR", "ARTEX_SKILL_DIR", "CAUTIOUSMEMORY_SKILL_DIR"} {
+		if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+			d = v
+			break
+		}
+	}
+	if d == "" {
+		if v := strings.TrimSpace(Load().SkillDir); v != "" {
+			d = v
+		} else {
+			d = filepath.Join(BaseDir(), "skills")
+		}
 	}
 	_ = os.MkdirAll(d, 0o755)
 	return d
@@ -133,18 +136,17 @@ func SkillDir() string {
 
 // PostgresDSN resolves the connection string with precedence:
 //
-//	env ARTEX_PG_DSN  >  config file (database.dsn, or assembled from fields)
+//	env VMT23_PG_DSN / ARTEX_PG_DSN / CAUTIOUSMEMORY_PG_DSN  >  config file (database.dsn, or assembled from fields)
 //
 // There is NO built-in fallback: when neither source supplies a database config,
 // it returns an error naming the config path it inspected, so startup fails loudly
 // instead of silently connecting to a wrong default. source describes where the
 // DSN came from (for startup logging).
 func PostgresDSN() (dsn, source string, err error) {
-	if v := strings.TrimSpace(os.Getenv("VMT23_PG_DSN")); v != "" {
-		return v, "environment variable VMT23_PG_DSN", nil
-	}
-	if v := strings.TrimSpace(os.Getenv("ARTEX_PG_DSN")); v != "" {
-		return v, "environment variable ARTEX_PG_DSN", nil
+	for _, key := range []string{"VMT23_PG_DSN", "ARTEX_PG_DSN", "CAUTIOUSMEMORY_PG_DSN"} {
+		if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+			return v, "environment variable " + key, nil
+		}
 	}
 	db := Load().Database
 	if d := strings.TrimSpace(db.DSN); d != "" {
@@ -153,7 +155,7 @@ func PostgresDSN() (dsn, source string, err error) {
 	if db.Host != "" || db.DBName != "" || db.User != "" {
 		return db.buildDSN(), "config file " + Path() + " (database fields)", nil
 	}
-	return "", "", fmt.Errorf("database configuration not found: environment variable VMT23_PG_DSN / ARTEX_PG_DSN is unset and config file %s does not provide database (dsn or host/user/dbname). Please create that config file or set the environment variable and try again", Path())
+	return "", "", fmt.Errorf("database config not found: environment variable VMT23_PG_DSN / ARTEX_PG_DSN is not set, and config file %s does not provide database (dsn or host/user/dbname). Create the config file or set the environment variable and retry", Path())
 }
 
 func (d Database) buildDSN() string {
@@ -198,3 +200,4 @@ func Redact(dsn string) string {
 	}
 	return fmt.Sprintf("%s", u.String())
 }
+

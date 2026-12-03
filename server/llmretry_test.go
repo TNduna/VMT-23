@@ -8,8 +8,8 @@ import (
 	"github.com/TNduna/VMT-23/db"
 )
 
-// 没有任何配置时，解析结果必须是全零 —— 也就是 SDK 与 task_llm 各自的内置默认，
-// 与「重试可配」这个特性上线之前逐字节一致。
+// With no configuration set, resolution must yield all zeros — i.e. the built-in defaults
+// of the SDK and task_llm, byte-for-byte identical to before configurable retries shipped.
 func TestResolveRetryUnconfigured(t *testing.T) {
 	got := resolveRetry(db.RetryOverride{}, db.LLMRetryPolicy{})
 	if got != (agent.RetryConfig{}) {
@@ -95,3 +95,4 @@ func TestRetryRuleClamp(t *testing.T) {
 		t.Fatalf("stream=%d/%v, want the 20-attempt / 1h caps", got.StreamAttempts, got.StreamInterval)
 	}
 }
+

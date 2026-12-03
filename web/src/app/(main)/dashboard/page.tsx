@@ -9,11 +9,15 @@ import {
   ArrowUpRightIcon,
   BugIcon,
   ClockIcon,
+  CpuIcon,
+  HardDriveIcon,
+  MemoryStickIcon,
   NetworkIcon,
   ShieldCheckIcon,
   TargetIcon,
   ZapIcon,
 } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { Bar, BarChart, CartesianGrid, Tooltip as RechartsTooltip, XAxis, YAxis } from "recharts";
 
 import { StatusBadge } from "@/components/status-badge";
@@ -33,6 +37,7 @@ import type {
   Settings,
   SkillItem,
   Stats,
+  SystemMetrics,
   Task,
   TokenTotal,
   Tool,
@@ -43,24 +48,19 @@ import { cn } from "@/lib/utils";
 
 // ── chart constants ───────────────────────────────────────────────────────────
 
-const dailyTrendConfig = {
-  input: { label: "Input", color: "hsl(217 91% 60%)" },
-  output: { label: "Output", color: "hsl(263 70% 60%)" },
-  cacheRead: { label: "Cache Read", color: "hsl(160 60% 45%)" },
-} satisfies ChartConfig;
-
 // ── helpers ──────────────────────────────────────────────────────────────────
 
-function fmtRel(ts?: string | number): string {
+function fmtRel(ts: string | number | undefined, locale: string): string {
   if (!ts) return "—";
   const ms = Date.now() - (typeof ts === "number" ? ts * 1000 : Date.parse(ts as string));
   const s = Math.floor(ms / 1000);
-  if (s < 60) return `${s}s ago`;
+  const formatter = new Intl.RelativeTimeFormat(locale, { numeric: "auto", style: "narrow" });
+  if (s < 60) return formatter.format(-s, "second");
   const m = Math.floor(s / 60);
-  if (m < 60) return `${m}m ago`;
+  if (m < 60) return formatter.format(-m, "minute");
   const h = Math.floor(m / 60);
-  if (h < 24) return `${h}h ago`;
-  return `${Math.floor(h / 24)}d ago`;
+  if (h < 24) return formatter.format(-h, "hour");
+  return formatter.format(-Math.floor(h / 24), "day");
 }
 
 function fmtTokens(n: number): string {
@@ -69,13 +69,12 @@ function fmtTokens(n: number): string {
   return String(n);
 }
 
-const ASSET_TYPE_LABELS: Record<string, string> = {
-  root_domain: "Root Domain",
-  ip: "IP",
-  subdomain: "Subdomain",
-  app: "App",
-  service: "Service",
-  endpoint: "Endpoint",
+const ASSET_TYPE_KEYS: Record<string, string> = {
+  root_domain: "asset_root_domain",
+  subdomain: "asset_subdomain",
+  app: "asset_app",
+  service: "asset_service",
+  endpoint: "asset_endpoint",
 };
 
 const ASSET_COLORS: Record<string, string> = {
@@ -99,6 +98,47 @@ function statusBg(code: number): string {
   if (code < 400) return "bg-blue-400";
   if (code < 500) return "bg-amber-400";
   return "bg-red-400";
+}
+
+function SystemResourceStatus({ metrics }: { metrics: SystemMetrics | null }) {
+  const { t } = useTranslation();
+  if (!metrics) return null;
+  if (!metrics.supported) {
+    return (
+      <div className="ml-auto text-xs text-muted-foreground" role="status">
+        {t("dashboard.resource_unsupported")}
+      </div>
+    );
+  }
+  const items = [
+    [CpuIcon, "CPU", metrics.cpu.percent],
+    [MemoryStickIcon, t("dashboard.memory"), metrics.memory.percent],
+    [HardDriveIcon, t("dashboard.disk"), metrics.data_disk.percent],
+  ] as const;
+  return (
+    <div
+      className="ml-auto flex min-w-0 items-center justify-end gap-3 text-xs text-muted-foreground"
+      role="status"
+      aria-live="polite"
+    >
+      <span className="shrink-0 font-medium">{t("dashboard.container_resources")}</span>
+      {items.map(([Icon, label, value]) => (
+        <div key={label} className="w-24 min-w-0" title={`${label} ${value.toFixed(1)}%`}>
+          <div className="mb-1 flex items-center justify-between gap-1 text-[10px]">
+            <span className="inline-flex items-center gap-1">
+              <Icon className="size-3" aria-hidden="true" />
+              {label}
+            </span>
+            <span className="tabular-nums">{value.toFixed(1)}%</span>
+          </div>
+          <Progress
+            value={value}
+            className="h-2 bg-muted [&_[data-slot=progress-indicator]]:bg-slate-500 dark:[&_[data-slot=progress-indicator]]:bg-slate-400"
+          />
+        </div>
+      ))}
+    </div>
+  );
 }
 
 // ── sub-components ────────────────────────────────────────────────────────────
@@ -130,6 +170,13 @@ function SectionTitle({
 // ── page ─────────────────────────────────────────────────────────────────────
 
 export default function DashboardPage() {
+  const { t, i18n } = useTranslation();
+  const dailyTrendConfig = {
+    input: { label: t("dashboard.input"), color: "hsl(217 91% 60%)" },
+    output: { label: t("dashboard.output"), color: "hsl(263 70% 60%)" },
+    cacheRead: { label: t("dashboard.cache_read"), color: "hsl(160 60% 45%)" },
+  } satisfies ChartConfig;
+
   // data state
   const [tasks, setTasks] = React.useState<Task[]>([]);
   const [findings, setFindings] = React.useState<Finding[]>([]);
@@ -147,6 +194,25 @@ export default function DashboardPage() {
   const [skills, setSkills] = React.useState<SkillItem[]>([]);
   const [tools, setTools] = React.useState<Tool[]>([]);
   const [llmProfiles, setLLMProfiles] = React.useState<LLMProfile[]>([]);
+  const [systemMetrics, setSystemMetrics] = React.useState<SystemMetrics | null>(null);
+
+  React.useEffect(() => {
+    let alive = true;
+    const load = async () => {
+      try {
+        const next = await api.systemMetrics();
+        if (alive) setSystemMetrics(next);
+      } catch {
+        /* retry on the next interval */
+      }
+    };
+    void load();
+    const timer = setInterval(load, 5000);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, []);
 
   // The task list is the most expensive dashboard source. Poll it independently
   // so a large history cannot hold back every other dashboard panel.
@@ -328,14 +394,14 @@ export default function DashboardPage() {
   // tasks whose llm_profile_id is null/undefined used the active default profile
   const defaultProfileId = activeProfile ? Number(activeProfile.id) : null;
 
-  // Data source toggle: legacy = activity (task.tokens + conversations), new = llm_usage metering ledger.
+  // 数据源开关：旧版 = activity（task.tokens + 会话），新版 = llm_usage 计量账本。
   const [tokenVersion, setTokenVersion] = React.useState<"old" | "new">("old");
-  // selected profile tab: "all" = all profiles; number = specific profile id
+  // selected profile tab: "all" = 全部; number = specific profile id
   const [tokenTab, setTokenTab] = React.useState<number | null | "all">("all");
   // day range for the daily bar chart
   const [tokenDays, setTokenDays] = React.useState<7 | 30 | 90 | 180 | 365>(30);
 
-  // profile name -> id, used to map llm_usage profile_name to existing profile tabs.
+  // profile 名 → id，用于把 llm_usage 的 profile_name 映射到现有 profile 分栏。
   const profileIdByName = React.useMemo(() => {
     const m = new Map<string, number>();
     for (const p of llmProfiles) m.set(p.name, Number(p.id));
@@ -344,7 +410,7 @@ export default function DashboardPage() {
 
   type Bucket = { input: number; output: number; cacheRead: number; cacheWrite: number; taskCount: number };
 
-  // Legacy: bucket by profile (from activity task.tokens + conversation usage).
+  // 旧版：按 profile 归桶（来自 activity 的 task.tokens + 会话用量）。
   const tokenByProfileOld = React.useMemo<Map<number | null, Bucket>>(() => {
     const m = new Map<number | null, Bucket>();
     const fold = (key: number | null, inp: number, out: number, cr: number, cw: number, addTask: boolean) => {
@@ -380,11 +446,11 @@ export default function DashboardPage() {
     return m;
   }, [tasks, convTokens, defaultProfileId]);
 
-  // New: bucket by profile (from llm_usage global aggregation, exact per call).
+  // 新版：按 profile 归桶（来自 llm_usage 全局聚合，逐次调用精确）。
   const tokenByProfileNew = React.useMemo<Map<number | null, Bucket>>(() => {
     const m = new Map<number | null, Bucket>();
     for (const p of usageStats?.by_profile ?? []) {
-      // Unmatched profile (renamed/deleted/empty) -> falls into the default bucket and is still counted in "All".
+      // 未匹配到现有 profile（改名/删除/空名）→ 落到默认桶，仍计入「全部」。
       const key = profileIdByName.get(p.profile_name) ?? defaultProfileId;
       const prev = m.get(key) ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, taskCount: 0 };
       m.set(key, {
@@ -422,7 +488,7 @@ export default function DashboardPage() {
       : { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, taskCount: 0 };
   }, [tokenTab, tokenByProfile]);
 
-  // Legacy daily: bucket total task/conversation tokens by creation date (approximate, not actual daily consumption).
+  // 旧版每日：把任务/会话的总量按其创建日期归桶（近似，非真实每日消耗）。
   const dailyTokenDataOld = React.useMemo(() => {
     const now = new Date();
     now.setDate(now.getDate() - tokenDays);
@@ -449,7 +515,7 @@ export default function DashboardPage() {
     return [...m.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([date, v]) => ({ date: date.slice(5), ...v }));
   }, [tasks, convTokens, tokenDays, tokenTab, defaultProfileId]);
 
-  // New daily: actual daily consumption from llm_usage (`ts` is the exact call timestamp).
+  // 新版每日：来自 llm_usage 的真实每日消耗（ts 是实际调用时刻）。
   const dailyTokenDataNew = React.useMemo(() => {
     const now = new Date();
     now.setDate(now.getDate() - tokenDays);
@@ -495,19 +561,21 @@ export default function DashboardPage() {
     <div className="flex flex-1 flex-col gap-4 pb-6">
       {/* ── Header ── */}
       <div>
-        <div>
-          <h1 className="text-lg font-semibold tracking-tight">Overview</h1>
-          <p className="text-xs text-muted-foreground">Global system status · Live refresh</p>
+        <div className="flex items-center gap-6">
+          <div>
+            <h1 className="text-lg font-semibold tracking-tight">{t("dashboard.title")}</h1>
+            <p className="text-xs text-muted-foreground">{t("dashboard.system_live")}</p>
+          </div>
+          <SystemResourceStatus metrics={systemMetrics} />
         </div>
       </div>
 
       {/* ── Row 1: 5 stat cards ── */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-        {/* Active Tasks */}
         <Card className="gap-1">
           <CardHeader className="pb-0">
             <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
-              <TargetIcon className="size-3" /> Active Tasks
+              <TargetIcon className="size-3" /> {t("dashboard.active_tasks")}
             </div>
             <div className="flex items-baseline gap-1.5">
               <span className="text-2xl font-semibold tabular-nums">{tasksByStatus.running ?? 0}</span>
@@ -515,45 +583,48 @@ export default function DashboardPage() {
             </div>
           </CardHeader>
           <CardContent className="flex flex-wrap gap-x-2.5 gap-y-0.5 text-[10px]">
-            {(tasksByStatus.running ?? 0) > 0 && <span className="text-blue-400">Exploring {tasksByStatus.running}</span>}
-            {(tasksByStatus.paused ?? 0) > 0 && <span className="text-amber-400">Paused {tasksByStatus.paused}</span>}
-            {(tasksByStatus.done ?? 0) > 0 && <span className="text-emerald-400">Done {tasksByStatus.done}</span>}
-            {tasks.length === 0 && <span className="text-muted-foreground">No tasks</span>}
+            {(tasksByStatus.running ?? 0) > 0 && (
+              <span className="text-blue-400">{t("dashboard.exploring", { count: tasksByStatus.running })}</span>
+            )}
+            {(tasksByStatus.paused ?? 0) > 0 && (
+              <span className="text-amber-400">{t("dashboard.paused", { count: tasksByStatus.paused })}</span>
+            )}
+            {(tasksByStatus.done ?? 0) > 0 && (
+              <span className="text-emerald-400">{t("dashboard.completed", { count: tasksByStatus.done })}</span>
+            )}
+            {tasks.length === 0 && <span className="text-muted-foreground">{t("dashboard.no_tasks")}</span>}
           </CardContent>
         </Card>
 
-        {/* Confirmed Findings */}
         <Card className="gap-1">
           <CardHeader className="pb-0">
             <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
-              <BugIcon className="size-3" /> Confirmed Findings
+              <BugIcon className="size-3" /> {t("dashboard.confirmed_findings")}
             </div>
             <div className="text-2xl font-semibold tabular-nums">{findings.length}</div>
           </CardHeader>
           <CardContent className="flex flex-wrap gap-2.5 text-[10px]">
-            <span className="text-rose-500">Critical {findingsBySev.critical}</span>
-            <span className="text-red-400">High {findingsBySev.high}</span>
-            <span className="text-amber-400">Medium {findingsBySev.medium}</span>
-            <span className="text-slate-400">Low {findingsBySev.low}</span>
+            <span className="text-rose-500">{t("dashboard.critical", { count: findingsBySev.critical })}</span>
+            <span className="text-red-400">{t("dashboard.high", { count: findingsBySev.high })}</span>
+            <span className="text-amber-400">{t("dashboard.medium", { count: findingsBySev.medium })}</span>
+            <span className="text-slate-400">{t("dashboard.low", { count: findingsBySev.low })}</span>
           </CardContent>
         </Card>
 
-        {/* Asset Nodes */}
         <Card className="gap-1">
           <CardHeader className="pb-0">
             <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
-              <NetworkIcon className="size-3" /> Asset Nodes
+              <NetworkIcon className="size-3" /> {t("dashboard.asset_nodes")}
             </div>
             <div className="text-2xl font-semibold tabular-nums">{totalAssets}</div>
           </CardHeader>
-          <CardContent className="text-[10px] text-muted-foreground">Shared across tasks</CardContent>
+          <CardContent className="text-[10px] text-muted-foreground">{t("dashboard.shared_across_tasks")}</CardContent>
         </Card>
 
-        {/* Traffic Interactions */}
         <Card className="gap-1">
           <CardHeader className="pb-0">
             <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
-              <ActivityIcon className="size-3" /> Traffic Interactions
+              <ActivityIcon className="size-3" /> {t("dashboard.traffic_interactions")}
             </div>
             <div className="text-2xl font-semibold tabular-nums">{traffic.length}</div>
           </CardHeader>
@@ -561,55 +632,51 @@ export default function DashboardPage() {
             {settings?.traffic_capture ? (
               <>
                 <LiveDot />
-                <span>Recording</span>
+                <span>{t("dashboard.recording")}</span>
               </>
             ) : (
-              <span>Capture Off</span>
+              <span>{t("dashboard.capture_disabled")}</span>
             )}
           </CardContent>
         </Card>
 
-        {/* LLM Usage */}
+        {/* LLM usage */}
         <Card className="gap-1">
           <CardHeader className="pb-0">
             <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
-              <ZapIcon className="size-3" /> Token Usage
+              <ZapIcon className="size-3" /> {t("dashboard.token_usage")}
             </div>
             <div className="text-2xl font-semibold tabular-nums">
               {fmtTokens(displayedTokens.input + displayedTokens.output) || "—"}
             </div>
           </CardHeader>
           <CardContent className="text-[10px] text-muted-foreground">
-            In {fmtTokens(displayedTokens.input)} (cached {fmtTokens(displayedTokens.cacheRead)}) · Out{" "}
-            {fmtTokens(displayedTokens.output)}
+            {t("dashboard.input_short")} {fmtTokens(displayedTokens.input)} (
+            {t("dashboard.includes_cache", { count: fmtTokens(displayedTokens.cacheRead) })}) ·{" "}
+            {t("dashboard.output_short")} {fmtTokens(displayedTokens.output)}
           </CardContent>
         </Card>
       </div>
 
-      {/* ── Row 2: LLM Token Consumption ── */}
       <Card className="p-4">
         {/* Header */}
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 text-xs font-semibold">
             <ZapIcon className="size-3.5 text-muted-foreground" />
-            LLM Token Consumption
-            {/* Data source toggle: Legacy = activity stats (includes historical tasks), New = llm_usage metering ledger (more accurate, covers data after activation) */}
+            {t("dashboard.token_consumption")}
+            {/* 数据源开关：旧版=activity 统计（含历史任务），新版=llm_usage 计量账本（更准，仅覆盖启用后） */}
             <div className="ml-1 flex gap-0.5 rounded-md border bg-muted/30 p-0.5">
               {(
                 [
-                  { v: "old", label: "Legacy" },
-                  { v: "new", label: "Ledger" },
+                  { v: "old", label: t("dashboard.legacy_source") },
+                  { v: "new", label: t("dashboard.ledger_source") },
                 ] as const
               ).map(({ v, label }) => (
                 <button
                   type="button"
                   key={v}
                   onClick={() => setTokenVersion(v)}
-                  title={
-                    v === "new"
-                      ? "Ledger: from llm_usage metering ledger, exact per call including interrupted calls; covers data after activation"
-                      : "Legacy: from activity stats (including historical tasks); excludes interrupted calls and cannot break down by model"
-                  }
+                  title={v === "new" ? t("dashboard.ledger_source_title") : t("dashboard.legacy_source_title")}
                   className={cn(
                     "rounded px-2 py-0.5 text-[9px] font-medium transition-colors",
                     tokenVersion === v
@@ -637,7 +704,7 @@ export default function DashboardPage() {
                   : "bg-muted/30 text-muted-foreground hover:text-foreground",
               )}
             >
-              All
+              {t("dashboard.all")}
             </button>
             {llmProfiles.map((p) => {
               const key = Number(p.id);
@@ -666,7 +733,7 @@ export default function DashboardPage() {
                           : "bg-emerald-500/20 text-emerald-400",
                       )}
                     >
-                      Default
+                      {t("dashboard.default")}
                     </span>
                   )}
                 </button>
@@ -681,33 +748,35 @@ export default function DashboardPage() {
           <div className="flex flex-col gap-4">
             {/* Total */}
             <div>
-              <div className="text-[10px] text-muted-foreground">Total (Input + Output)</div>
+              <div className="text-[10px] text-muted-foreground">{t("dashboard.combined_total")}</div>
               <div className="mt-0.5 text-3xl font-bold tabular-nums tracking-tight">
                 {fmtTokens(displayedTokens.input + displayedTokens.output) || "—"}
               </div>
-              <div className="mt-0.5 text-[10px] text-muted-foreground">{displayedTokens.taskCount} task(s)</div>
+              <div className="mt-0.5 text-[10px] text-muted-foreground">
+                {t("dashboard.task_count", { count: displayedTokens.taskCount })}
+              </div>
             </div>
 
             {/* Per-type bars */}
             <div className="space-y-3">
               {(() => {
-                // `input` already includes cache; split into three non-overlapping segments: uncached input + cache hit + output = total.
+                // input 已含缓存；拆成不重叠三段：未命中输入 + 缓存命中 + 输出 = 总量。
                 const total = displayedTokens.input + displayedTokens.output;
                 return [
                   {
-                    label: "Input (Uncached)",
+                    label: t("dashboard.input_uncached"),
                     value: displayedTokens.input - displayedTokens.cacheRead,
                     barColor: dailyTrendConfig.input.color!,
                     text: "text-blue-400",
                   },
                   {
-                    label: "Cache Hit",
+                    label: t("dashboard.cache_hit"),
                     value: displayedTokens.cacheRead,
                     barColor: dailyTrendConfig.cacheRead.color!,
                     text: "text-emerald-400",
                   },
                   {
-                    label: "Output",
+                    label: t("dashboard.output"),
                     value: displayedTokens.output,
                     barColor: dailyTrendConfig.output.color!,
                     text: "text-violet-400",
@@ -734,12 +803,12 @@ export default function DashboardPage() {
 
             {/* Cache hit rate */}
             {(() => {
-              // `input` already includes cache -> hit rate = cache hit / total input.
+              // input 已含缓存 → 命中率 = 缓存命中 / 总输入。
               const denominator = displayedTokens.input;
               const hitPct = denominator > 0 ? Math.round((displayedTokens.cacheRead / denominator) * 100) : 0;
               return (
                 <div className="flex items-center justify-between rounded-lg border bg-muted/20 px-3 py-2 text-[10px]">
-                  <span className="text-muted-foreground">Cache Hit Rate</span>
+                  <span className="text-muted-foreground">{t("dashboard.cache_hit_rate")}</span>
                   <span
                     className={cn("font-semibold tabular-nums", hitPct > 50 ? "text-emerald-400" : "text-amber-400")}
                   >
@@ -767,11 +836,11 @@ export default function DashboardPage() {
               <div className="flex gap-0.5 rounded-md border bg-muted/30 p-0.5">
                 {(
                   [
-                    { days: 7, label: "7D" },
-                    { days: 30, label: "30D" },
-                    { days: 90, label: "3M" },
-                    { days: 180, label: "6M" },
-                    { days: 365, label: "1Y" },
+                    { days: 7, label: t("dashboard.days_7") },
+                    { days: 30, label: t("dashboard.days_30") },
+                    { days: 90, label: t("dashboard.months_3") },
+                    { days: 180, label: t("dashboard.months_6") },
+                    { days: 365, label: t("dashboard.year_1") },
                   ] as const
                 ).map(({ days, label }) => (
                   <button
@@ -796,7 +865,7 @@ export default function DashboardPage() {
                 className="flex flex-1 items-center justify-center rounded-lg border bg-muted/10 text-xs text-muted-foreground"
                 style={{ minHeight: 180 }}
               >
-                No data
+                {t("dashboard.no_data")}
               </div>
             ) : (
               <ChartContainer config={dailyTrendConfig} className="h-[200px] w-full">
@@ -844,24 +913,22 @@ export default function DashboardPage() {
         </div>
       </Card>
 
-      {/* ── Row 3: Activity Stream | Findings ── */}
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-        {/* Activity Stream */}
         <Card className="p-4">
           <div className="mb-3 flex items-center justify-between">
             <div className="flex items-center gap-1.5 text-xs font-semibold">
               <ActivityIcon className="size-3.5 text-muted-foreground" />
-              Activity Stream
+              {t("dashboard.activity_feed")}
             </div>
             <div className="flex items-center gap-2">
               <span className="text-[10px] text-muted-foreground">
-                {activity.filter((a) => a.kind !== "usage").length} event(s)
+                {t("dashboard.event_count", { count: activity.filter((a) => a.kind !== "usage").length })}
               </span>
               <Link
                 href="/function/tasks"
                 className="flex items-center gap-0.5 text-[10px] text-muted-foreground hover:text-foreground"
               >
-                View Task <ArrowUpRightIcon className="size-3" />
+                {t("dashboard.view_tasks")} <ArrowUpRightIcon className="size-3" />
               </Link>
             </div>
           </div>
@@ -880,7 +947,7 @@ export default function DashboardPage() {
 
           <div className="divide-y">
             {recentActivity.length === 0 ? (
-              <div className="py-4 text-center text-xs text-muted-foreground">No activity records</div>
+              <div className="py-4 text-center text-xs text-muted-foreground">{t("dashboard.no_activity")}</div>
             ) : (
               recentActivity.map((a) => (
                 <div key={a.seq} className="flex gap-2.5 py-2">
@@ -900,7 +967,9 @@ export default function DashboardPage() {
                     <Badge variant="outline" className="px-1.5 py-0 text-[9px] text-muted-foreground">
                       {a.kind}
                     </Badge>
-                    <div className="mt-0.5 text-[9px] tabular-nums text-muted-foreground">{fmtRel(a.ts)}</div>
+                    <div className="mt-0.5 text-[9px] tabular-nums text-muted-foreground">
+                      {fmtRel(a.ts, i18n.language)}
+                    </div>
                   </div>
                 </div>
               ))
@@ -908,24 +977,23 @@ export default function DashboardPage() {
           </div>
         </Card>
 
-        {/* Findings */}
         <Card className="p-4">
           <div className="mb-3 flex items-center justify-between">
             <div className="flex items-center gap-1.5 text-xs font-semibold">
               <BugIcon className="size-3.5 text-muted-foreground" />
-              Findings
+              {t("dashboard.findings")}
             </div>
             <Link
               href="/function/findings"
               className="flex items-center gap-0.5 text-[10px] text-muted-foreground hover:text-foreground"
             >
-              All <ArrowUpRightIcon className="size-3" />
+              {t("dashboard.all")} <ArrowUpRightIcon className="size-3" />
             </Link>
           </div>
 
           <div className="divide-y">
             {recentFindings.length === 0 ? (
-              <div className="py-4 text-center text-xs text-muted-foreground">No findings</div>
+              <div className="py-4 text-center text-xs text-muted-foreground">{t("dashboard.no_findings")}</div>
             ) : (
               recentFindings.map((f) => (
                 <div key={f.id} className="flex items-start gap-2 py-2">
@@ -945,7 +1013,9 @@ export default function DashboardPage() {
                       {f.summary}
                     </div>
                   </div>
-                  <span className="shrink-0 text-[9px] tabular-nums text-muted-foreground">{fmtRel(f.ts)}</span>
+                  <span className="shrink-0 text-[9px] tabular-nums text-muted-foreground">
+                    {fmtRel(f.ts, i18n.language)}
+                  </span>
                 </div>
               ))
             )}
@@ -953,27 +1023,35 @@ export default function DashboardPage() {
         </Card>
       </div>
 
-      {/* ── Row 4: Tasks Table ── */}
       <Card className="overflow-hidden p-0">
         <div className="flex items-center justify-between border-b px-4 py-3">
           <div className="flex items-center gap-1.5 text-xs font-semibold">
             <ClockIcon className="size-3.5 text-muted-foreground" />
-            Tasks
+            {t("dashboard.tasks")}
           </div>
           <div className="flex items-center gap-2">
-            <span className="text-[10px] text-muted-foreground">{tasks.length} task(s)</span>
+            <span className="text-[10px] text-muted-foreground">
+              {t("dashboard.task_count", { count: tasks.length })}
+            </span>
             <Link
               href="/function/tasks"
               className="flex items-center gap-0.5 text-[10px] text-muted-foreground hover:text-foreground"
             >
-              All <ArrowUpRightIcon className="size-3" />
+              {t("dashboard.all")} <ArrowUpRightIcon className="size-3" />
             </Link>
           </div>
         </div>
         <table className="w-full border-collapse text-xs">
           <thead>
             <tr className="border-b">
-              {["Task", "Status", "Engine", "Goal Progress", "In Flight", "Last Activity"].map((h) => (
+              {[
+                t("dashboard.task_header_task"),
+                t("dashboard.task_header_status"),
+                t("dashboard.task_header_engine"),
+                t("dashboard.task_header_goal_progress"),
+                t("dashboard.task_header_in_flight"),
+                t("dashboard.task_header_last_activity"),
+              ].map((h) => (
                 <th
                   key={h}
                   className="px-4 py-2 text-left text-[9px] font-semibold uppercase tracking-widest text-muted-foreground first:pl-4"
@@ -987,7 +1065,7 @@ export default function DashboardPage() {
             {sortedTasks.length === 0 ? (
               <tr>
                 <td colSpan={6} className="px-4 py-6 text-center text-xs text-muted-foreground">
-                  No tasks
+                  {t("dashboard.no_tasks")}
                 </td>
               </tr>
             ) : (
@@ -1031,7 +1109,7 @@ export default function DashboardPage() {
                       )}
                     </td>
                     <td className="px-4 py-3 tabular-nums text-muted-foreground">
-                      {fmtRel(t.last_activity_unix ?? t.created_unix)}
+                      {fmtRel(t.last_activity_unix ?? t.created_unix, i18n.language)}
                     </td>
                   </tr>
                 );
@@ -1041,22 +1119,20 @@ export default function DashboardPage() {
         </table>
       </Card>
 
-      {/* ── Row 5: Asset Distribution | Traffic Status Codes | Intercept & Pending Approval ── */}
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
-        {/* Asset Distribution */}
         <Card className="p-4">
-          <SectionTitle icon={NetworkIcon} sub="By Type">
-            Asset Distribution
+          <SectionTitle icon={NetworkIcon} sub={t("dashboard.by_type")}>
+            {t("dashboard.asset_distribution")}
           </SectionTitle>
 
           {assetByType.length === 0 ? (
-            <div className="py-6 text-center text-xs text-muted-foreground">No asset data</div>
+            <div className="py-6 text-center text-xs text-muted-foreground">{t("dashboard.no_asset_data")}</div>
           ) : (
             <div className="flex flex-col gap-2">
               {assetByType.map(([type, count]) => (
                 <div key={type} className="flex items-center gap-2 text-xs">
                   <span className="w-8 shrink-0 text-right text-[10px] text-muted-foreground">
-                    {ASSET_TYPE_LABELS[type] ?? type}
+                    {ASSET_TYPE_KEYS[type] ? t(`dashboard.${ASSET_TYPE_KEYS[type]}`) : type}
                   </span>
                   <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
                     <div
@@ -1070,18 +1146,19 @@ export default function DashboardPage() {
             </div>
           )}
 
-          <div className="mt-3 border-t pt-3 text-[10px] text-muted-foreground">{totalAssets} node(s) total</div>
+          <div className="mt-3 border-t pt-3 text-[10px] text-muted-foreground">
+            {t("dashboard.asset_total", { count: totalAssets })}
+          </div>
         </Card>
 
-        {/* Traffic Status Codes */}
         <Card className="p-4">
-          <SectionTitle icon={ActivityIcon} sub={`${traffic.length} request(s)`}>
-            Traffic Status Codes
+          <SectionTitle icon={ActivityIcon} sub={t("dashboard.request_count", { count: traffic.length })}>
+            {t("dashboard.traffic_status_codes")}
           </SectionTitle>
 
           {/* bar chart */}
           {trafficByCodes.length === 0 ? (
-            <div className="py-6 text-center text-xs text-muted-foreground">No traffic data</div>
+            <div className="py-6 text-center text-xs text-muted-foreground">{t("dashboard.no_traffic_data")}</div>
           ) : (
             <>
               <div className="mb-3 flex items-end gap-2" style={{ height: 52 }}>
@@ -1098,7 +1175,7 @@ export default function DashboardPage() {
               </div>
 
               <div className="border-t pt-2.5">
-                <div className="mb-1.5 text-[10px] text-muted-foreground">Recent Requests</div>
+                <div className="mb-1.5 text-[10px] text-muted-foreground">{t("dashboard.recent_requests")}</div>
                 <div className="flex flex-col gap-1.5">
                   {recentTraffic.map((e) => (
                     <div key={e.id} className="flex items-center gap-1.5 text-[10px]">
@@ -1125,13 +1202,12 @@ export default function DashboardPage() {
           )}
         </Card>
 
-        {/* System Status & Pending Approvals */}
         <Card className="p-4">
-          <SectionTitle icon={ShieldCheckIcon}>System Status</SectionTitle>
+          <SectionTitle icon={ShieldCheckIcon}>{t("dashboard.system_status")}</SectionTitle>
 
           <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between rounded-lg border bg-muted/20 px-3 py-2">
-              <div className="text-[10px] text-muted-foreground">LLM Configuration</div>
+              <div className="text-[10px] text-muted-foreground">{t("dashboard.llm_config")}</div>
               <Badge
                 variant="outline"
                 className={cn(
@@ -1141,12 +1217,12 @@ export default function DashboardPage() {
                     : "border-red-500/30 bg-red-500/10 text-red-400",
                 )}
               >
-                {stats?.llm_configured ? "Configured" : "Not Configured"}
+                {stats?.llm_configured ? t("dashboard.configured") : t("dashboard.not_configured")}
               </Badge>
             </div>
 
             <div className="flex items-center justify-between rounded-lg border bg-muted/20 px-3 py-2">
-              <div className="text-[10px] text-muted-foreground">Traffic Capture</div>
+              <div className="text-[10px] text-muted-foreground">{t("dashboard.traffic_capture")}</div>
               <Badge
                 variant="outline"
                 className={cn(
@@ -1156,13 +1232,13 @@ export default function DashboardPage() {
                     : "text-muted-foreground",
                 )}
               >
-                {settings?.traffic_capture ? "Enabled" : "Disabled"}
+                {settings?.traffic_capture ? t("dashboard.enabled") : t("dashboard.disabled")}
               </Badge>
             </div>
 
             {activeProfile && (
               <div className="flex items-center justify-between rounded-lg border bg-muted/20 px-3 py-2">
-                <div className="text-[10px] text-muted-foreground">Active Model</div>
+                <div className="text-[10px] text-muted-foreground">{t("dashboard.active_model")}</div>
                 <span className="font-mono text-[10px]">{activeProfile.model}</span>
               </div>
             )}
@@ -1171,7 +1247,9 @@ export default function DashboardPage() {
           {/* pending approvals */}
           {pendingCount > 0 && (
             <div className="mt-3">
-              <div className="mb-1.5 text-[10px] font-medium text-amber-400">Pending Approval ({pendingCount})</div>
+              <div className="mb-1.5 text-[10px] font-medium text-amber-400">
+                {t("dashboard.pending_approvals", { count: pendingCount })}
+              </div>
               <div className="flex flex-col gap-1.5">
                 {pending.slice(0, 3).map((p) => (
                   <Link
@@ -1191,7 +1269,7 @@ export default function DashboardPage() {
                     href="/system/intercept/approvals"
                     className="text-center text-[10px] text-muted-foreground hover:text-foreground"
                   >
-                    {pendingCount - 3} more…
+                    {t("dashboard.more_pending", { count: pendingCount - 3 })}
                   </Link>
                 )}
               </div>
@@ -1201,7 +1279,7 @@ export default function DashboardPage() {
           {pendingCount === 0 && (
             <div className="mt-3 rounded-lg border bg-muted/10 px-3 py-3 text-center text-[10px] text-muted-foreground">
               <ShieldCheckIcon className="mx-auto mb-1 size-4 text-emerald-500/50" />
-              No pending intercept approvals
+              {t("dashboard.no_pending_intercepts")}
             </div>
           )}
         </Card>

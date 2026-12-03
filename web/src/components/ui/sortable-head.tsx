@@ -33,7 +33,7 @@ export function SortableHead<Field extends string>({
   if (active) ariaSort = direction === "asc" ? "ascending" : "descending";
 
   let actionLabel = `Sort by ${label} descending`;
-  if (active) actionLabel = `${label} sorted ${direction === "asc" ? "ascending" : "descending"}, click to toggle sort direction`;
+  if (active) actionLabel = `Currently sorting by ${label} ${direction === "asc" ? "ascending" : "descending"}. Click to change the sort direction.`;
 
   let icon = <ArrowUpDownIcon className="size-3.5 opacity-40 transition-opacity group-hover/sort:opacity-100" />;
   if (active) icon = direction === "asc" ? <ArrowUpIcon className="size-3.5" /> : <ArrowDownIcon className="size-3.5" />;

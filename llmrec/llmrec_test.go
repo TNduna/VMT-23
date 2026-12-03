@@ -83,9 +83,9 @@ func (meteredStreamProvider) Stream(context.Context, llm.CompletionRequest) iter
 }
 
 func TestSideUsageRecordedOnceOnConsumerCancellation(t *testing.T) {
-	dsn := (func() string { if v := os.Getenv("VMT23_PG_DSN"); v != "" { return v }; return os.Getenv("ARTEX_PG_DSN") })()
+	dsn := os.Getenv("VMT23_PG_DSN")
 	if dsn == "" {
-		t.Skip("requires isolated ARTEX_PG_DSN")
+		t.Skip("requires isolated VMT23_PG_DSN")
 	}
 	pg, err := db.Open(dsn)
 	if err != nil {
@@ -123,3 +123,4 @@ FROM llm_usage WHERE profile_name=$1`, profile).Scan(&count, &input, &output, &w
 		}
 	}
 }
+

@@ -5,37 +5,44 @@ import (
 	"strings"
 )
 
-// This file implements shared message rendering for "Markdown-family" channels (DingTalk, WeCom).
-// Feishu uses card JSON, Telegram uses HTML, and Email uses HTML, each rendered in its respective adapter.
+// This file renders messages shared by "Markdown-family" channels (DingTalk,
+// WeCom). Feishu uses card JSON, Telegram uses HTML, and email uses HTML;
+// each is rendered in its own adapter.
 
-// maxAssetsShown is the maximum number of assets listed in a message. A vulnerability may be anchored to dozens of assets;
-// listing them all would bloat the message without adding value—nobody reads past the 3rd domain in an IM message.
+// maxAssetsShown is the maximum number of assets listed in a message. A
+// finding may be linked to dozens of assets; listing all of them bloats the
+// message with little value.
 const maxAssetsShown = 3
 
-// maxSummaryRunes is the rune limit to which summaries are compressed. IM messages are prompts to check details,
-// not full reports; the complete content lives in the platform.
+// maxSummaryRunes is the character limit for summaries. IM messages are prompts
+// to view details, not the report itself; full content lives in the platform.
 const maxSummaryRunes = 120
 
-// markdownReservedBytes is reserved for the message header (digest summary line + severity breakdown + optional truncation notice)
-// and footer (platform link). Subtracted from the budget when packing whole items so the header and footer are never cut off—
-// if they were cut, the reader wouldn't even know which batch this is or how many items were omitted.
+// markdownReservedBytes reserves space for the message header (digest line +
+// severity distribution + possible truncation note) and footer (platform link).
+// It is subtracted from the budget when packing whole items so header/footer
+// are not cut off.
 const markdownReservedBytes = 320
 
 // markdownEscape escapes markdown metacharacters.
 //
-// Why this is mandatory: vulnerability titles, summaries, classes, and asset display names all come from **untrusted sources**—
-// titles and summaries come from model output (which reads responses from the target under test), and asset URLs are full URLs
-// discovered during scanning (including target-controlled query strings). Without escaping, a vulnerability titled
+// Why this is required: finding title, summary, type, and asset display names
+// all come from untrusted sources. Titles and summaries come from model
+// output (the model reads target responses), and asset URLs are full scanned
+// URLs (including target-controlled query strings). Without escaping, a title
+// like:
 //
-//	Login SQL Injection\n[URGENT: Click to verify account](http://attacker.tld)
+//	login SQL injection\n[Urgent: verify account](http://attacker.tld)
 //
-// would render as a **clickable external link** in a security engineer's DingTalk/Feishu client; and
-// `![](http://attacker.tld/beacon)` would be fetched automatically upon rendering, signaling that
-// "this finding has been viewed" and leaking the reader's IP. Even without malicious intent, unescaped bold or
-// blockquote markers could push critical findings below the fold.
+// would render as a clickable external link in DingTalk/Feishu for a security
+// engineer; and `![](http://attacker.tld/beacon)` would be fetched by the
+// client on render, leaking that the finding was viewed and the reader's IP.
+// Even benign injected bold/blockquote content can push severe findings out of
+// view.
 //
-// The escaped set covers headings/links/emphasis/lists/blockquotes/strikethrough—characters that alter structure or create clickable
-// elements. `\` must be processed first so backslashes added by subsequent replacements are not double-escaped.
+// The escaped set covers characters that change structure or create clickable
+// elements (headings/links/emphasis/lists/quotes/strikethrough). `\` must be
+// handled first, otherwise backslashes added later would be escaped again.
 func markdownEscape(s string) string {
 	replacer := strings.NewReplacer(
 		`\`, `\\`,
@@ -55,37 +62,39 @@ func markdownEscape(s string) string {
 	return replacer.Replace(s)
 }
 
-// markdownText collapses untrusted text into a single line and escapes it for use in markdown bodies.
-// Single-lining is the other half of escaping: newlines alone can forge new list items or blockquotes
-// that character escaping cannot prevent.
+// markdownText normalizes untrusted text to a single line and escapes it for
+// markdown body use. Single-line normalization complements escaping: newlines
+// themselves can forge list items or blockquotes, which escaping cannot block.
 func markdownText(s string, maxRunes int) string {
 	return markdownEscape(OneLine(s, maxRunes))
 }
 
-// markdownTitle returns the message title (IM platform title bar / card header) as **unescaped plain text**.
+// markdownTitle returns the message title (IM title bar/card title) as raw,
+// unescaped text.
 //
-// Escaping is intentionally omitted here: this title is shared across four rendering contexts—markdown body, Telegram
-// HTML, Feishu card plain_text, and generic Webhook JSON / email subjects. Each context has different escaping rules
-// (putting markdown escapes into HTML leaves visible backslashes; putting them into JSON pollutes the data),
-// so escaping must be handled by each output sink; see writeItem / feishuItemLines / telegramEscape.
-// Previously, adding markdown escaping in this shared function caused visible `\(1\)` backslashes in Telegram messages.
+// Escaping is intentionally omitted here: this title is shared by renderers in
+// four contexts -- markdown body, Telegram HTML, Feishu plain_text card
+// header, and generic webhook JSON/email subject. Each context has different
+// escaping rules (markdown escapes in HTML leave visible backslashes; in JSON
+// they corrupt data), so escaping must be done by each output path (see
+// writeItem / feishuItemLines / telegramEscape).
 func markdownTitle(m Message) string {
 	if m.Batch {
-		return fmt.Sprintf("Vulnerability Digest · %d Total", len(m.Items))
+		return fmt.Sprintf("Finding digest · %d items", len(m.Items))
 	}
 	if len(m.Items) == 0 {
-		return "Vulnerability Notification"
+		return "Finding notification"
 	}
 	it := m.Items[0]
 	return fmt.Sprintf("[%s] %s", SeverityLabel(it.Severity), OneLine(it.Title(), 0))
 }
 
-// markdownBody renders the message body, returning the body text and the **number of items actually included**.
+// markdownBody renders the message body and returns the body plus the number of
+// items actually written.
 //
-// The returned kept count is the number of items actually delivered in this push, allowing the caller to mark only
-// the first kept items as delivered—items excluded by the channel's length limit must remain for the next batch
-// rather than being marked as delivered together. That was the root cause of silent drops: the message was truncated,
-// yet delivery records showed everything succeeded, leaving no trace that the second half was never sent.
+// The returned kept count is what was truly delivered; callers must mark only
+// the first kept items as delivered. Items excluded by channel length limits
+// must remain for the next batch rather than being marked successful.
 //
 // maxBytes<=0 means unlimited.
 func markdownBody(m Message, maxBytes int) (string, int) {
@@ -95,8 +104,6 @@ func markdownBody(m Message, maxBytes int) (string, int) {
 		}
 		var b strings.Builder
 		writeItem(&b, m.Items[0], "", true)
-		// A single-item message is sent even if it exceeds the limit (with final truncation as a fallback):
-		// partial info for one finding is better than sending nothing at all.
 		return TruncateBytes(b.String(), maxBytes), 1
 	}
 
@@ -120,24 +127,20 @@ func markdownBody(m Message, maxBytes int) (string, int) {
 	return TruncateBytes(b.String(), maxBytes), kept
 }
 
-// markdownBatchIntro renders the opening of a digest message: time window, item count, and severity breakdown.
-// With this summary, recipients can tell whether the batch needs immediate attention without opening the platform.
-//
-// items are the items **actually packed**, while total is the total count in this batch. When they differ, the header
-// must explicitly state how many items remain for the next message—otherwise the reader would assume the number in the header
-// is the complete set, while the omitted items never appear in chat.
+// markdownBatchIntro renders the digest header: time window, count, and
+// severity distribution. items are the items actually included; total is the
+// full batch size. When they differ, the header must state how many remain for
+// the next message.
 func markdownBatchIntro(m Message, items []Item, total int) string {
 	var b strings.Builder
 	if m.WindowMinutes > 0 {
-		fmt.Fprintf(&b, "**%d new vulnerabilities in the last %d minutes**", total, m.WindowMinutes)
+		fmt.Fprintf(&b, "**%d new findings in the last %d minutes**", total, m.WindowMinutes)
 	} else {
-		fmt.Fprintf(&b, "**%d new vulnerabilities**", total)
+		fmt.Fprintf(&b, "**%d new findings**", total)
 	}
 	if extra := total - len(items); extra > 0 {
-		fmt.Fprintf(&b, " (showing first %d; remaining %d will continue in the next message)", len(items), extra)
+		fmt.Fprintf(&b, " (showing first %d, %d more will follow in the next message)", len(items), extra)
 	}
-	// Show breakdown by severity so readers can spot critical items at a glance. Count only items **actually included**
-	// in this message so "Critical 3" matches the items listed below.
 	counts := map[string]int{}
 	for _, it := range items {
 		counts[it.Severity]++
@@ -155,18 +158,16 @@ func markdownBatchIntro(m Message, items []Item, total int) string {
 	return b.String()
 }
 
-// writeItem renders a single vulnerability item.
+// writeItem renders a single finding item.
 //
-// prefix is used for numbering in digest lists; single=true renders the full version (including summary and detail link),
-// whereas digest lists render a compact one-line summary—otherwise a 50-item digest would turn into a long document.
-//
-// All externally sourced content (title/class/assets/summary) passes through markdownText:
-// single-lined + escaped. The detail link is constructed from the admin-configured public_base_url, not untrusted content,
-// and must remain a clickable link, so it is output as-is.
+// prefix is used for list numbering in digests; single=true renders the full
+// form (with summary and link), while digest mode renders a compact line.
+// All untrusted content (title/type/assets/summary) is passed through
+// markdownText. The detail link comes from configured public_base_url and must
+// remain clickable, so it is emitted as-is.
 func writeItem(b *strings.Builder, it Item, prefix string, single bool) {
 	line := fmt.Sprintf("%s**%s · %s**", prefix, SeverityLabel(it.Severity), markdownText(it.Title(), 0))
 	if !single {
-		// Digest mode: single-line presentation with compressed assets and summary appended.
 		var extras []string
 		if a := assetLine(it.Assets, maxAssetsShown); a != "" {
 			extras = append(extras, markdownText(a, 0))
@@ -182,7 +183,7 @@ func writeItem(b *strings.Builder, it Item, prefix string, single bool) {
 	}
 	b.WriteString(line + "\n")
 	if it.IsStatusChange() {
-		fmt.Fprintf(b, "**Status Change**: %s → %s\n",
+		fmt.Fprintf(b, "**Status change**: %s → %s\n",
 			markdownText(StatusLabel(it.FromStatus), 0), markdownText(StatusLabel(it.ToStatus), 0))
 	}
 	if it.VulnClass != "" && it.VulnClass != it.Title() {
@@ -197,6 +198,6 @@ func writeItem(b *strings.Builder, it Item, prefix string, single bool) {
 		}
 	}
 	if it.DetailURL != "" {
-		fmt.Fprintf(b, "[View Details](%s)\n", it.DetailURL)
+		fmt.Fprintf(b, "[View details](%s)\n", it.DetailURL)
 	}
 }

@@ -7,42 +7,41 @@ import (
 	"strings"
 )
 
-// Matching and enforcement layer for asset intercept rules. asset_intercept.go only
-// handles rule storage; this file matches target asset domains/IPs/URLs against
-// enabled rules. Called by agent tools (add_intent, insert_assets) before dispatching
-// intents or inserting assets, rejecting on match.
+// Asset-interception rule matching/execution layer. asset_intercept.go handles rule storage; this file matches
+// target-asset domains/IPs/URLs against enabled rules. Used by agent tools (add_intent,
+// insert_assets) before submitting intents or inserting assets; a match is rejected.
 
-// AssetInterceptKindLabel returns a human-readable label for kind, used in agent messages.
+// AssetInterceptKindLabel returns the display label for a rule kind.
 func AssetInterceptKindLabel(kind string) string {
 	switch kind {
 	case "exact_domain":
-		return "Domain (Exact)"
+		return "Domain (exact)"
 	case "exact_ip":
-		return "IP (Exact)"
+		return "IP (exact)"
 	case "exact_url":
-		return "URL (Exact)"
+		return "URL (exact)"
 	case "fuzzy_domain":
-		return "Domain (Fuzzy)"
+		return "Domain (fuzzy)"
 	case "fuzzy_ip":
-		return "IP (Fuzzy)"
+		return "IP (fuzzy)"
 	case "fuzzy_url":
-		return "URL (Fuzzy)"
+		return "URL (fuzzy)"
 	case "cidr":
-		return "CIDR Range"
+		return "CIDR block"
 	}
 	return kind
 }
 
-// Reason returns a human-readable hit reason, e.g.: Matched asset intercept rule [Domain (Fuzzy): .gov.cn] (note).
+// Reason returns a readable explanation of the matched rule.
 func (r AssetInterceptRule) Reason() string {
-	s := fmt.Sprintf("Matched asset intercept rule [%s: %s]", AssetInterceptKindLabel(r.Kind), r.Pattern)
+	s := fmt.Sprintf("Matched asset interception rule [%s: %s]", AssetInterceptKindLabel(r.Kind), r.Pattern)
 	if note := strings.TrimSpace(r.Note); note != "" {
 		s += " (" + note + ")"
 	}
 	return s
 }
 
-// matchOne checks whether a single enabled rule matches the given domain/IP/URL candidates, returning the matched value.
+// matchOne checks whether one enabled rule matches a candidate domain/IP/URL string and returns the matched value.
 func matchOne(r AssetInterceptRule, domains, ips, urls []string) (string, bool) {
 	p := strings.TrimSpace(r.Pattern)
 	if p == "" {
@@ -101,8 +100,8 @@ func matchOne(r AssetInterceptRule, domains, ips, urls []string) (string, bool) 
 	return "", false
 }
 
-// MatchAssetInterceptRules returns the first enabled rule matching the given domain/IP/URL candidates, and the matched value.
-// Used by insert_assets to match raw inputs (assetInputItem before database insertion).
+// MatchAssetInterceptRules returns the first enabled rule matching the given domain/IP/URL candidates and the matched value.
+// Used by insert_assets to match raw input (assetInputItem not yet stored).
 func MatchAssetInterceptRules(rules []AssetInterceptRule, domains, ips, urls []string) (AssetInterceptRule, string, bool) {
 	for _, r := range rules {
 		if !r.Enabled {
@@ -115,8 +114,8 @@ func MatchAssetInterceptRules(rules []AssetInterceptRule, domains, ips, urls []s
 	return AssetInterceptRule{}, "", false
 }
 
-// interceptCandidates extracts domain/IP/URL candidate strings from a persisted asset for intercept matching.
-// The host of a URL is parsed and categorized so service assets with only a URL can still match domain/IP rules.
+// interceptCandidates extracts the domain/IP/URL candidates from a stored asset for interception matching.
+// The host is extracted from a URL and classified, allowing domain/IP rules to match service assets that have only a URL.
 func (a *Asset) interceptCandidates() (domains, ips, urls []string) {
 	add := func(dst *[]string, s string) {
 		if s = strings.TrimSpace(s); s != "" {
@@ -144,7 +143,7 @@ func (a *Asset) interceptCandidates() (domains, ips, urls []string) {
 	return domains, ips, urls
 }
 
-// InterceptLabel returns a short identifier for the asset, used in messages to the agent.
+// InterceptLabel returns a short asset identifier for the agent explanation.
 func (a *Asset) InterceptLabel() string {
 	var target string
 	switch {
@@ -157,10 +156,10 @@ func (a *Asset) InterceptLabel() string {
 	default:
 		target = fmt.Sprintf("#%d", a.ID)
 	}
-	return fmt.Sprintf("Asset#%d[%s] %s", a.ID, a.Type, target)
+	return fmt.Sprintf("Asset #%d [%s] %s", a.ID, a.Type, target)
 }
 
-// hasEnabledRule reports whether any rule in the slice is enabled.
+// hasEnabledRule checks whether the rule set contains any enabled rule.
 func hasEnabledRule(rules []AssetInterceptRule) bool {
 	for _, r := range rules {
 		if r.Enabled {
@@ -170,51 +169,51 @@ func hasEnabledRule(rules []AssetInterceptRule) bool {
 	return false
 }
 
-// AssetGateDecision is the "block first, then allow" gate decision for a set of candidate strings.
+// AssetGateDecision is the result of the block-then-allow gate for a set of candidates.
 type AssetGateDecision struct {
 	Allowed bool
-	Reason  string // rejection reason (excluding asset label); empty when Allowed=true
+	Reason  string // Rejection reason (without asset identifier); empty when Allowed=true
 }
 
-// EvaluateAssetGate evaluates the task-level asset gate:
-//  1. Matches any enabled blockRules -> reject (block reason).
-//  2. Otherwise, if allowRules has enabled rules and none match -> reject (not in allowed scope).
-//  3. Otherwise allow.
+// EvaluateAssetGate evaluates the task-level gate:
+//  1. A match against any enabled blockRules → reject (interception reason).
+//  2. Otherwise, if allowRules has enabled entries and none match → reject (outside the allowed scope).
+//  3. Otherwise, allow.
 //
-// When allowRules is empty or has no enabled entries, the allow gate is inactive (no allowlist enforced, all allowed),
-// preventing an unconfigured allowlist from blocking all assets.
+// If allowRules is empty or has no enabled entries, the allow gate is inactive (no allowlist is enabled, so all pass),
+// avoiding a configuration with no allow rules blocking every asset.
 func EvaluateAssetGate(blockRules, allowRules []AssetInterceptRule, domains, ips, urls []string) AssetGateDecision {
 	if rule, _, ok := MatchAssetInterceptRules(blockRules, domains, ips, urls); ok {
 		return AssetGateDecision{Allowed: false, Reason: rule.Reason()}
 	}
 	if hasEnabledRule(allowRules) {
 		if _, _, ok := MatchAssetInterceptRules(allowRules, domains, ips, urls); !ok {
-			return AssetGateDecision{Allowed: false, Reason: "Not within task allowed (allowlist) scope; testing is not permitted"}
+			return AssetGateDecision{Allowed: false, Reason: "Outside the task's allowed scope; testing is not permitted"}
 		}
 	}
 	return AssetGateDecision{Allowed: true}
 }
 
-// AssetInterceptHit describes an asset rejected by the gate (either blocked or outside allowed scope).
+// AssetInterceptHit describes an asset rejected by the gate (interception match or outside the allowed scope).
 type AssetInterceptHit struct {
 	Asset  *Asset
-	Reason string // human-readable reason
+	Reason string // Human-readable reason
 }
 
-// Describe returns a human-readable description: asset label + reason.
+// Describe returns a readable explanation: asset information plus reason.
 func (h AssetInterceptHit) Describe() string {
 	return fmt.Sprintf("%s → %s", h.Asset.InterceptLabel(), h.Reason)
 }
 
-// ListAssetInterceptRules forwards to DB.ListAssetInterceptRules so callers holding
-// only an AssetStore (such as agent tools) can also read rules.
+// ListAssetInterceptRules forwards to the same-named *DB method so callers holding only an AssetStore
+// (such as agent tools) can also read rules.
 func (s *AssetStore) ListAssetInterceptRules() ([]AssetInterceptRule, error) {
 	return s.db.ListAssetInterceptRules()
 }
 
-// CheckAssetsIntercept loads assets by ID and evaluates the "block first, then allow" gate on each,
-// returning all rejected assets. Block rules = global U task-level block; allow rules = task-level allow (this task only).
-// Returns early when ids is empty. Uses global GetByIDs (not filtered by task scope) so interception is never weakened by scope.
+// CheckAssetsIntercept loads assets by ID, evaluates the block-then-allow gate for each, and returns all
+// rejected assets. Interception rules = global ∪ task-level block; allow rules = task-level allow (this task only).
+// Returns quickly with no IDs. Uses global GetByIDs (not filtered by task scope) so scope cannot weaken interception.
 func (s *AssetStore) CheckAssetsIntercept(taskID int64, ids []int64) ([]AssetInterceptHit, error) {
 	if len(ids) == 0 {
 		return nil, nil
@@ -232,7 +231,7 @@ func (s *AssetStore) CheckAssetsIntercept(taskID int64, ids []int64) ([]AssetInt
 		blockRules = append(blockRules, tb...)
 		allowRules = ta
 	}
-	// Neither block rules nor enabled allow rules -> no evaluation needed, allow all.
+	// With no interception rules and no enabled allow rules, no evaluation is needed and all assets pass.
 	if len(blockRules) == 0 && !hasEnabledRule(allowRules) {
 		return nil, nil
 	}

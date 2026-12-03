@@ -12,9 +12,8 @@ import (
 	actool "github.com/Autumn-27/norma/tool"
 )
 
-// Platform operation tools (for built-in Auto agent): create/edit skills, custom tools, and MCP servers.
-// All are host tools, seeded into the tools table, bound to "auto" by default, and injected via hostTools.
-// Reuses existing DB/filesystem logic.
+// Platform operation tools (for the built-in Auto agent): create/edit skills, custom tools, and MCP. All are host tools,
+// seeded into the tools table, bound to auto by default, and injected via hostTools. Reuse existing db/filesystem logic.
 
 func (s *Server) platformTools() []actool.CoreTool {
 	return []actool.CoreTool{
@@ -39,20 +38,20 @@ var platformToolKeys = []string{
 // ---- assets ----
 
 // toolDeleteAssetsByHost hard-deletes every asset tied to one host (exact match).
-// Platform-level (not a per-task tool): operates on the global, cross-task asset store.
+// Platform-level (not a per-task tool): operates on the global, cross-task asset library.
 func (s *Server) toolDeleteAssetsByHost() actool.CoreTool {
 	return wrTool("delete_assets_by_host",
-		"Delete assets by exact host match: removes the domain/subdomain for that host along with all services and endpoints under it.\n"+
-			"Exact host match (lowercase, trimmed), not fuzzy or wildcard.\n"+
-			"Passing a root domain (e.g., example.com) also deletes its subdomains and their services/endpoints; passing a subdomain (e.g., a.example.com) or IP only deletes that host itself and its services/endpoints.\n"+
-			"⚠️ Hard delete, operates on the global asset store (shared across tasks), irreversible.",
+		"Delete assets by exact host: removes the domain/subdomain for that host and its services/endpoints.\n"+
+			"Host is matched exactly (lowercased, trimmed), not as a fuzzy/wildcard match.\n"+
+			"Passing a root domain (e.g. example.com) also deletes its subdomains and their services/endpoints; passing a subdomain (e.g. a.example.com) or IP deletes only that host and its services/endpoints.\n"+
+			"WARNING: hard delete, applies to the global asset library (shared across tasks), irreversible.",
 		objSchema(map[string]any{
-			"host": strParam("Host to delete: domain / subdomain / IP. Exact match, e.g., example.com, a.example.com, or 1.2.3.4"),
+			"host": strParam("Host to delete: domain/subdomain/IP. Exact match, e.g. example.com, a.example.com, or 1.2.3.4"),
 		}, "host"),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			as := s.assetStore()
 			if as == nil {
-				return actool.Errorf("Asset store is not initialized"), nil
+				return actool.Errorf("Asset library is not initialized"), nil
 			}
 			var a struct {
 				Host string `json:"host"`
@@ -63,7 +62,7 @@ func (s *Server) toolDeleteAssetsByHost() actool.CoreTool {
 			}
 			counts, err := as.DeleteByHost(a.Host)
 			if err != nil {
-				return actool.Errorf("Delete failed: " + err.Error()), nil
+				return actool.Errorf("Deletion failed: " + err.Error()), nil
 			}
 			var total int64
 			for _, n := range counts {
@@ -81,17 +80,17 @@ func (s *Server) toolDeleteAssetsByHost() actool.CoreTool {
 
 func (s *Server) toolCreateSkill() actool.CoreTool {
 	return wrTool("create_skill",
-		"Create a new skill (writes SKILL.md per the agentskills.io specification). name must be lowercase alphanumeric characters or hyphens.",
+		"Create a new skill (writes SKILL.md, agentskills.io spec). name must use lowercase letters/numbers/hyphens.",
 		objSchema(map[string]any{
-			"name":         strParam("Skill name (starts with a lowercase letter, lowercase letters/digits/hyphens)"),
-			"description":  strParam("Skill description (required; explains what it does and when to use it)"),
-			"instructions": strParam("Markdown instruction body (optional)"),
+			"name":         strParam("Skill name (starts with lowercase letter; letters/numbers/hyphens)"),
+			"description":  strParam("Skill description (required; what it does/when to use it)"),
+			"instructions": strParam("Markdown body instructions (optional)"),
 		}, "name", "description"),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct{ Name, Description, Instructions string }
 			_ = json.Unmarshal(in, &a)
 			if !validSkillName(a.Name) {
-				return actool.Errorf("Invalid skill name (must start with a letter, only lowercase letters/digits/hyphens, <=64 chars)"), nil
+				return actool.Errorf("Invalid skill name (must start with a lowercase letter and contain only letters, digits, or hyphens; max 64 characters)"), nil
 			}
 			if strings.TrimSpace(a.Description) == "" {
 				return actool.Errorf("description is required"), nil
@@ -123,10 +122,10 @@ func (s *Server) toolCreateSkill() actool.CoreTool {
 
 func (s *Server) toolUpdateSkillFile() actool.CoreTool {
 	return wrTool("update_skill_file",
-		"Write or overwrite a file inside a skill (defaults to SKILL.md). Used to edit skill instructions or add scripts/references.",
+		"Write/overwrite a file inside a skill (default SKILL.md). Use to modify skill content or add scripts/references.",
 		objSchema(map[string]any{
 			"name":    strParam("Skill name"),
-			"file":    strParam("Relative file path (optional, defaults to SKILL.md, e.g., scripts/run.py)"),
+			"file":    strParam("Relative path (optional, default SKILL.md, e.g. scripts/run.py)"),
 			"content": strParam("Full file content"),
 		}, "name", "content"),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
@@ -137,7 +136,7 @@ func (s *Server) toolUpdateSkillFile() actool.CoreTool {
 			}
 			skillPath := filepath.Join(s.skillDir, a.Name)
 			if _, err := os.Stat(skillPath); os.IsNotExist(err) {
-				return actool.Errorf("Skill does not exist: " + a.Name), nil
+				return actool.Errorf("Skill not found: " + a.Name), nil
 			}
 			rel := strings.TrimSpace(a.File)
 			if rel == "" {
@@ -174,12 +173,12 @@ type customToolToolInput struct {
 func customToolSchema(keyDesc string) map[string]any {
 	return objSchema(map[string]any{
 		"key":         strParam(keyDesc),
-		"description": strParam("Description sent to the model"),
-		"kind":        strParam("shell | command | script (Python only) | http. shell = bash environment declaration (only informs the model that the tool can be invoked directly in bash; no exec/schema needed); the other three require exec"),
-		"exec":        map[string]any{"type": "object", "description": "Execution specification (not needed for shell): command -> {command}; script -> {code}; http -> {method, url, headers, body, proxy, use_recording_proxy}"},
-		"schema":      map[string]any{"type": "object", "description": "Parameter JSON Schema (optional for shell/command/script; required for http and must contain properties)"},
+		"description": strParam("Description shown to the model"),
+		"kind":        strParam("shell | command | script (Python only) | http. shell = bash environment declaration (tells the model the tool can be called directly in bash, no exec/schema needed); the other three require exec"),
+		"exec":        map[string]any{"type": "object", "description": "Execution spec (not needed for shell): command->{command}; script->{code}; http->{method,url,headers,body,proxy,use_recording_proxy}"},
+		"schema":      map[string]any{"type": "object", "description": "Parameter JSON Schema (shell/command/script may be empty; required for http and must include properties)"},
 		"agents":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Bound agent keys (optional)"},
-		"deferred":    map[string]any{"type": "boolean", "description": "Whether to defer loading (ignored for shell; enable only for infrequently used command/script/http tools)"},
+		"deferred":    map[string]any{"type": "boolean", "description": "Whether deferred (not applicable to shell; enable only for infrequently used command/script/http tools)"},
 		"enabled":     map[string]any{"type": "boolean", "description": "Whether enabled (default true)"},
 	}, "key", "kind")
 }
@@ -196,8 +195,8 @@ func toDBTool(a customToolToolInput) *db.Tool {
 }
 
 func (s *Server) toolCreateCustomTool() actool.CoreTool {
-	return wrTool("create_custom_tool", "[IMPORTANT] When installing tools not yet registered on the platform, call this tool to register them so platform agents can invoke them! Creates a custom tool (shell/command/script/http). shell = bash environment declaration (only requires key + description + agents, no exec/schema).",
-		customToolSchema("Tool key (starts with a lowercase letter, lowercase letters/digits/underscores)"),
+	return wrTool("create_custom_tool", "[Important] When installing tools not available on the platform, call this to register them so the platform can use them. Creates a custom tool (shell/command/script/http). shell = bash environment declaration, requires only key+description+agents, no exec/schema.",
+		customToolSchema("Tool key (starts with lowercase letter; letters/numbers/underscores)"),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			var a customToolToolInput
 			_ = json.Unmarshal(in, &a)
@@ -206,10 +205,10 @@ func (s *Server) toolCreateCustomTool() actool.CoreTool {
 				return actool.Errorf("key must start with a lowercase letter and contain only lowercase letters, digits, or underscores"), nil
 			}
 			if a.Kind != "shell" && a.Kind != "command" && a.Kind != "script" && a.Kind != "http" {
-				return actool.Errorf("kind must be shell / command / script / http"), nil
+				return actool.Errorf("kind must be shell, command, script, or http"), nil
 			}
 			if a.Kind == "http" && !hasSchemaProps(a.Schema) {
-				return actool.Errorf("http tools must provide a non-empty parameter JSON Schema"), nil
+				return actool.Errorf("HTTP tools must provide a non-empty parameter JSON Schema"), nil
 			}
 			if exist, _ := s.m.pg.GetTool(a.Key); exist != nil {
 				return actool.Errorf("This key already exists: " + a.Key), nil
@@ -223,7 +222,7 @@ func (s *Server) toolCreateCustomTool() actool.CoreTool {
 
 func (s *Server) toolUpdateCustomTool() actool.CoreTool {
 	return wrTool("update_custom_tool", "Modify an existing custom tool (by key).",
-		customToolSchema("Custom tool key to modify"),
+		customToolSchema("Key of the custom tool to modify"),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			var a customToolToolInput
 			_ = json.Unmarshal(in, &a)
@@ -232,10 +231,10 @@ func (s *Server) toolUpdateCustomTool() actool.CoreTool {
 				return actool.Errorf("Only custom tools can be modified: " + a.Key), nil
 			}
 			if a.Kind != "shell" && a.Kind != "command" && a.Kind != "script" && a.Kind != "http" {
-				return actool.Errorf("kind must be shell / command / script / http"), nil
+				return actool.Errorf("kind must be shell, command, script, or http"), nil
 			}
 			if a.Kind == "http" && !hasSchemaProps(a.Schema) {
-				return actool.Errorf("http tools must provide a non-empty parameter JSON Schema"), nil
+				return actool.Errorf("HTTP tools must provide a non-empty parameter JSON Schema"), nil
 			}
 			if err := s.m.pg.UpdateCustomTool(toDBTool(a)); err != nil {
 				return actool.Errorf(err.Error()), nil
@@ -262,16 +261,16 @@ func mcpSchema(withID bool) map[string]any {
 	props := map[string]any{
 		"name":      strParam("MCP server name"),
 		"transport": strParam("stdio | http / sse"),
-		"command":   strParam("Launch command for stdio (e.g., npx)"),
-		"args":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Command arguments array"},
-		"env":       map[string]any{"type": "object", "description": "Environment variables {KEY: VALUE}"},
+		"command":   strParam("Start command for stdio (e.g. npx)"),
+		"args":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Command argument array"},
+		"env":       map[string]any{"type": "object", "description": "Environment variables {KEY:VALUE}"},
 		"url":       strParam("URL for http/sse"),
 		"enabled":   map[string]any{"type": "boolean", "description": "Whether enabled (default true)"},
-		"insecure":  map[string]any{"type": "boolean", "description": "http: skip TLS certificate verification (set true for self-signed certificates, default false)"},
+		"insecure":  map[string]any{"type": "boolean", "description": "http: skip TLS certificate verification (set true for self-signed certs, default false)"},
 	}
 	required := []string{"name", "transport"}
 	if withID {
-		props["id"] = map[string]any{"type": "integer", "description": "MCP server ID to modify"}
+		props["id"] = map[string]any{"type": "integer", "description": "ID of the MCP server to modify"}
 		required = []string{"id", "name", "transport"}
 	}
 	return objSchema(props, required...)
@@ -293,7 +292,7 @@ func (a mcpToolInput) toDB() *db.MCPServer {
 }
 
 func (s *Server) toolCreateMCP() actool.CoreTool {
-	return wrTool("create_mcp", "Create an MCP server (stdio/http/sse). After creation, its tools must be authorized per agent via visibility settings.",
+	return wrTool("create_mcp", "Create an MCP server (stdio/http/sse). After creation, its tools must be authorized per agent visibility.",
 		mcpSchema(false),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			var a mcpToolInput
@@ -325,3 +324,4 @@ func (s *Server) toolUpdateMCP() actool.CoreTool {
 			return actool.Text(fmt.Sprintf("mcp updated: id=%d", a.ID)), nil
 		})
 }
+

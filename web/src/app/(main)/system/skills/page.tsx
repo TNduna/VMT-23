@@ -52,7 +52,6 @@ function fmtTime(ts?: string) {
     day: "2-digit",
     hour: "2-digit",
     minute: "2-digit",
-    hour12: false,
   });
 }
 
@@ -178,26 +177,26 @@ function SkillsOverview({
   if (skills.length === 0) {
     return (
       <div className="flex h-full items-center justify-center">
-        <p className="text-sm text-muted-foreground">No skills yet — click &ldquo;New Skill&rdquo; or &ldquo;Upload Archive&rdquo; on the left to get started</p>
+        <p className="text-sm text-muted-foreground">No skills yet, click "New" or "Upload zip" on the left to start</p>
       </div>
     );
   }
 
   const stats: { label: string; value: React.ReactNode; hint?: string }[] = [
-    { label: "Total Skills", value: skills.length, hint: `${agg.usedCount} called` },
-    { label: "Total Calls", value: agg.totalCalls },
+    { label: "Skill total", value: skills.length, hint: `${agg.usedCount} used` },
+    { label: "Cumulative calls", value: agg.totalCalls },
     { label: "Unused", value: agg.neverUsed.length, hint: agg.neverUsed.length > 0 ? "Never loaded by any agent" : "All used" },
-    { label: "Missed Calls", value: agg.missingCalls, hint: missing.length > 0 ? `${missing.length} nonexistent skill(s)` : "None" },
+    { label: "Unmatched calls", value: agg.missingCalls, hint: missing.length > 0 ? `${missing.length} non-existent skills` : "None" },
   ];
 
   return (
     <div className="mx-auto w-full max-w-3xl space-y-6">
       <div>
-        <h2 className="text-base font-semibold">Skill Library Overview</h2>
-        <p className="text-muted-foreground text-sm">Select a skill on the left to view details and call history, or review overall usage here.</p>
+        <h2 className="text-base font-semibold">Skill library overview</h2>
+        <p className="text-muted-foreground text-sm">Select a skill on the left to view details and call records, or quickly understand overall usage from here.</p>
       </div>
 
-      {/* Stat tiles */}
+      {/* 指标卡 */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {stats.map((s) => (
           <div key={s.label} className="rounded-lg border p-3">
@@ -208,13 +207,13 @@ function SkillsOverview({
         ))}
       </div>
 
-      {/* Call leaderboard */}
+      {/* 调用排行 */}
       <div className="space-y-2">
-        <Label className="text-xs text-muted-foreground">Top Called Skills</Label>
+        <Label className="text-xs text-muted-foreground">Call ranking</Label>
         {agg.ranked.length === 0 ? (
-          <p className="text-muted-foreground rounded-lg border border-dashed p-4 text-center text-xs">
-            No skill call records yet.
-          </p>
+            <p className="text-muted-foreground rounded-lg border border-dashed p-4 text-center text-xs">
+              No skill call records yet.
+            </p>
         ) : (
           <div className="space-y-1.5">
             {agg.ranked.slice(0, 8).map((s) => (
@@ -241,9 +240,9 @@ function SkillsOverview({
       </div>
 
       <div className="grid gap-6 sm:grid-cols-2">
-        {/* Recently called */}
+        {/* 最近调用 */}
         <div className="space-y-2">
-          <Label className="text-xs text-muted-foreground">Recently Called</Label>
+          <Label className="text-xs text-muted-foreground">Recent calls</Label>
           {agg.recent.length === 0 ? (
             <p className="text-muted-foreground text-xs">No records yet.</p>
           ) : (
@@ -263,14 +262,14 @@ function SkillsOverview({
           )}
         </div>
 
-        {/* Unused (candidates for cleanup or visibility check) */}
+        {/* 未使用（可清理 / 需曝光） */}
         <div className="space-y-2">
-          <Label className="text-xs text-muted-foreground">
-            Unused Skills
-            {agg.neverUsed.length > 0 && <span className="ml-1 font-normal">({agg.neverUsed.length})</span>}
+            <Label className="text-xs text-muted-foreground">
+              Unused skills
+              {agg.neverUsed.length > 0 && <span className="ml-1 font-normal">({agg.neverUsed.length})</span>}
           </Label>
           {agg.neverUsed.length === 0 ? (
-            <p className="text-muted-foreground text-xs">Every skill has been called at least once.</p>
+            <p className="text-muted-foreground text-xs">All skills have been called.</p>
           ) : (
             <div className="flex flex-wrap gap-1.5">
               {agg.neverUsed.map((s) => (
@@ -335,8 +334,8 @@ export default function SkillsPage() {
   const [pendingDelete, setPendingDelete] = React.useState<PendingDelete>(null);
   const [deleting, setDeleting] = React.useState(false);
 
-  // Call statistics: call count / last used come with api.skills(); selecting a skill fetches its
-  // recent call history. `missing` = skills requested by name that do not exist in the library.
+  // 调用统计：列表页的次数/最近调用随 api.skills() 一起回来；选中某个 skill 时再拉它的
+  // 最近调用明细。missing = 被点名但不存在的 skill（想用但没有）。
   const [usageCalls, setUsageCalls] = React.useState<SkillCall[]>([]);
   const [usageLoading, setUsageLoading] = React.useState(false);
   const [missing, setMissing] = React.useState<MissingSkill[]>([]);
@@ -368,8 +367,8 @@ export default function SkillsPage() {
     } catch (e) {
       const msg = (e as Error).message;
       // offer overwrite when the skill already exists
-      if (!overwrite && (msg.includes("already exists") || msg.includes("exists"))) {
-        if (window.confirm(`${msg}\n\nOverwrite the existing skill with the same name?`)) {
+      if (!overwrite && msg.includes("already exists")) {
+        if (window.confirm(`${msg}\n\nOverwrite same-named skill?`)) {
           await uploadZip(file, true);
           return;
         }
@@ -544,7 +543,7 @@ export default function SkillsPage() {
     setDetailMcps(next);
     try {
       await api.updateSkillMeta(skillName, { mcps: next });
-      toast.success(`${mcpOn ? "Linked" : "Unlinked"} "${mcpName}"`);
+      toast.success(`${mcpOn ? "Associated" : "Disassociated"} "${mcpName}"`);
       load();
     } catch (e) {
       // roll back on error
@@ -557,7 +556,7 @@ export default function SkillsPage() {
     const on = (visibility[skillName] ?? []).includes(agentId);
     try {
       await api.toggleSkillVisibility(agentId, skillName, !on);
-      toast.success(`${on ? "Revoked" : "Granted"} visibility for "${agentName}"`);
+      toast.success(`${on ? "Revoked" : "Granted"} "${agentName}" visible`);
       const ids = await api.skillVisibility(skillName);
       setVisibility((v) => ({ ...v, [skillName]: ids }));
     } catch (e) {
@@ -566,8 +565,8 @@ export default function SkillsPage() {
   }
 
   async function createNewSkill() {
-    if (!newName.trim()) { toast.error("Please enter a name"); return; }
-    if (!newDesc.trim()) { toast.error("Description is required"); return; }
+    if (!newName.trim()) { toast.error("Please fill in name"); return; }
+    if (!newDesc.trim()) { toast.error("description is required"); return; }
     setCreatingSkill(true);
     try {
       const name = newName.trim();
@@ -643,15 +642,15 @@ export default function SkillsPage() {
               <span className="min-w-0 flex-1 truncate" title={node.path}>{node.name}</span>
               {/* Absolute so a long name can never push the actions out of view */}
               <span className="absolute inset-y-0 right-1 hidden items-center gap-0.5 rounded bg-muted pl-1 group-hover:flex">
-                <Button size="icon" variant="ghost" className="size-5" title="New File"
+                <Button size="icon" variant="ghost" className="size-5" title="New file"
                   onClick={(e) => { e.stopPropagation(); startCreate(skill, node.path, "file"); }}>
                   <FilePlusIcon className="size-3 text-muted-foreground" />
                 </Button>
-                <Button size="icon" variant="ghost" className="size-5" title="New Folder"
+                <Button size="icon" variant="ghost" className="size-5" title="New folder"
                   onClick={(e) => { e.stopPropagation(); startCreate(skill, node.path, "dir"); }}>
                   <FolderPlusIcon className="size-3 text-muted-foreground" />
                 </Button>
-                <Button size="icon" variant="ghost" className="size-5" title="Delete Folder"
+                  <Button size="icon" variant="ghost" className="size-5" title="Delete folder"
                   onClick={(e) => { e.stopPropagation(); setPendingDelete({ kind: "dir", skill, path: node.path }); }}>
                   <Trash2Icon className="size-3 text-destructive" />
                 </Button>
@@ -687,7 +686,7 @@ export default function SkillsPage() {
             isSelected ? "bg-accent" : "bg-muted",
           )}>
             <Button size="icon" variant="ghost" className="size-5"
-              title="Delete File"
+              title="Delete file"
               onClick={(e) => { e.stopPropagation(); setPendingDelete({ kind: "file", skill, path: node.path }); }}>
               <Trash2Icon className="size-3 text-destructive" />
             </Button>
@@ -705,21 +704,21 @@ export default function SkillsPage() {
     <div data-content-padding="false" className="flex flex-1 flex-col overflow-hidden">
       <div className="flex items-center gap-3 border-b px-4 py-2.5 lg:px-6">
         <div className="flex flex-col gap-0.5">
-          <h1 className="text-sm font-semibold leading-tight">Skills</h1>
-          <p className="text-muted-foreground text-xs">Skill library · agentskills.io specification · Authorized visibility per Agent</p>
+          <h1 className="text-sm font-semibold leading-tight">Skill</h1>
+          <p className="text-muted-foreground text-xs">Skill library · agentskills.io spec · authorized per Agent</p>
         </div>
-        {/* Missing skills list: skills requested by agents that do not exist in the library — direct signal for what to add next. */}
+        {/* 缺口清单：agent 点名调用、但库里没有的 skill —— 直接是该补什么的依据。 */}
         {missing.length > 0 && (
           <Popover>
             <PopoverTrigger asChild>
               <Button size="sm" variant="outline" className="ml-auto">
                 <AlertTriangleIcon className="size-3.5 text-amber-500" />
-                {missing.length} Missed Skill(s)
+                {missing.length} unmatched calls
               </Button>
             </PopoverTrigger>
             <PopoverContent align="end" className="w-80">
               <p className="mb-2 text-xs text-muted-foreground">
-                Skills requested by agents that do not exist in the skill library, sorted by call count.
+                Agents named these skills but they don't exist in the library. Sorted by number of times named.
               </p>
               <div className="space-y-1">
                 {missing.map((m) => (
@@ -735,12 +734,12 @@ export default function SkillsPage() {
         )}
       </div>
       <div className="flex flex-1 overflow-hidden">
-        {/* ── Left file tree ── */}
+        {/* ── 左侧文件树 ── */}
         <div className="flex w-64 shrink-0 flex-col border-r">
           <div className="flex flex-col gap-2 border-b p-2">
-            <Button size="sm" variant="outline" className="w-full" onClick={() => setNewOpen(true)}>
-              <PlusIcon className="size-3.5" />New Skill
-            </Button>
+              <Button size="sm" variant="outline" className="w-full" onClick={() => setNewOpen(true)}>
+                <PlusIcon className="size-3.5" />New skill
+              </Button>
             <input
               ref={uploadRef}
               type="file"
@@ -754,10 +753,10 @@ export default function SkillsPage() {
               className="w-full"
               disabled={uploading}
               onClick={() => uploadRef.current?.click()}
-              title="Upload a .zip archive containing SKILL.md"
+              title="Upload .zip containing SKILL.md"
             >
               <UploadIcon className="size-3.5" />
-              {uploading ? "Uploading…" : "Upload Archive"}
+              {uploading ? "Uploading…" : "Upload zip"}
             </Button>
           </div>
           {/* Radix viewport wraps children in a display:table div that grows with
@@ -771,7 +770,7 @@ export default function SkillsPage() {
                 const isSkillSelected = selected?.skill === s.name && selected.path === null;
                 return (
                   <div key={s.name}>
-                    {/* skill root node */}
+                    {/* skill 根节点 */}
                     <div
                       className={cn(
                         "group relative flex cursor-pointer select-none items-center gap-1 rounded px-2 py-1 text-sm",
@@ -791,7 +790,7 @@ export default function SkillsPage() {
                       {s.calls > 0 && (
                         <span
                           className="shrink-0 rounded bg-muted px-1 text-[10px] tabular-nums text-muted-foreground"
-                          title={`Called ${s.calls} times · Last used ${fmtTime(s.last_used)}`}
+                          title={`Called ${s.calls} times · last ${fmtTime(s.last_used)}`}
                         >
                           {s.calls}
                         </span>
@@ -800,22 +799,22 @@ export default function SkillsPage() {
                         "absolute inset-y-0 right-1 hidden items-center gap-0.5 rounded pl-1 group-hover:flex",
                         isSkillSelected ? "bg-accent" : "bg-muted",
                       )}>
-                        <Button size="icon" variant="ghost" className="size-5" title="New File"
+                        <Button size="icon" variant="ghost" className="size-5" title="New file"
                           onClick={(e) => { e.stopPropagation(); startCreate(s.name, "", "file"); }}>
                           <FilePlusIcon className="size-3 text-muted-foreground" />
                         </Button>
-                        <Button size="icon" variant="ghost" className="size-5" title="New Folder"
+                        <Button size="icon" variant="ghost" className="size-5" title="New folder"
                           onClick={(e) => { e.stopPropagation(); startCreate(s.name, "", "dir"); }}>
                           <FolderPlusIcon className="size-3 text-muted-foreground" />
                         </Button>
-                        <Button size="icon" variant="ghost" className="size-5" title="Delete Skill"
+                        <Button size="icon" variant="ghost" className="size-5" title="Delete skill"
                           onClick={(e) => { e.stopPropagation(); setPendingDelete({ kind: "skill", skill: s.name }); }}>
                           <Trash2Icon className="size-3 text-destructive" />
                         </Button>
                       </span>
                     </div>
 
-                    {/* Expanded: recursive file tree */}
+                    {/* 展开：递归文件树 */}
                     {isOpen && (
                       <>
                         {renderTree(tree, s.name, 0)}
@@ -828,13 +827,13 @@ export default function SkillsPage() {
               })}
 
               {skills.length === 0 && (
-                <p className="p-3 text-xs text-muted-foreground">No skills yet — click &ldquo;New Skill&rdquo; to start</p>
+                <p className="p-3 text-xs text-muted-foreground">No skills yet, click "New" to start</p>
               )}
             </div>
           </ScrollArea>
         </div>
 
-        {/* ── Right panel ── */}
+        {/* ── 右侧面板 ── */}
         <div className="flex flex-1 flex-col overflow-auto p-4">
           {!selected && (
             <SkillsOverview
@@ -861,48 +860,49 @@ export default function SkillsPage() {
                 </div>
               </div>
 
-              {/* Two-column layout: configuration (MCP / visibility) on the left, call stats on the right.
-                  Below lg, flex-row-reverse collapses to a single column with stats on top (matching DOM order). */}
+              {/* 左右分栏：配置（MCP/可见性）在左为主，调用统计在右为辅。
+                  lg 以下放不下时用 flex-row-reverse 回落到单列——统计因 DOM 顺序在前，
+                  窄屏时自然落到配置上方（与改版前的上下顺序一致）。 */}
               <div className="flex flex-col gap-6 lg:flex-row-reverse lg:items-start">
-                {/* ── Right column: Call Statistics ── */}
+                {/* ── 右侧：调用统计 ── */}
                 <div className="space-y-2 lg:w-80 lg:shrink-0">
-                  <Label className="text-xs text-muted-foreground">Call Statistics</Label>
+                  <Label className="text-xs text-muted-foreground">Call stats</Label>
                   <div className="grid grid-cols-3 gap-2">
                     <div className="rounded-md border p-2">
                       <p className="text-lg font-semibold tabular-nums">{selectedSkill.calls}</p>
-                      <p className="text-xs text-muted-foreground">Total Calls</p>
+                      <p className="text-xs text-muted-foreground">Total calls</p>
                     </div>
                     <div className="rounded-md border p-2">
                       <p className="text-lg font-semibold tabular-nums">{selectedSkill.tasks}</p>
-                      <p className="text-xs text-muted-foreground">Tasks Covered</p>
+                      <p className="text-xs text-muted-foreground">Tasks covered</p>
                     </div>
                     <div className="rounded-md border p-2">
                       <p className="truncate text-sm font-medium" title={fmtTime(selectedSkill.last_used)}>
                         {fmtTime(selectedSkill.last_used)}
                       </p>
-                      <p className="text-xs text-muted-foreground">Last Called</p>
+                      <p className="text-xs text-muted-foreground">Last call</p>
                     </div>
                   </div>
                   {selectedSkill.usage_agents.length > 0 && (
                     <div className="flex flex-wrap items-center gap-1">
-                      <span className="text-xs text-muted-foreground">Callers:</span>
+                      <span className="text-xs text-muted-foreground">Called by:</span>
                       {selectedSkill.usage_agents.map((k) => (
                         <Badge key={k} variant="secondary" className="text-xs font-normal">{k}</Badge>
                       ))}
                     </div>
                   )}
                   {usageLoading ? (
-                    <p className="text-xs text-muted-foreground">Loading call history…</p>
+                    <p className="text-xs text-muted-foreground">Loading call details…</p>
                   ) : usageCalls.length > 0 ? (
                     <div className="rounded-md border">
-                      <div className="border-b px-2 py-1 text-xs text-muted-foreground">Last {usageCalls.length} calls</div>
+                          <div className="border-b px-2 py-1 text-xs text-muted-foreground">Recent {usageCalls.length} calls</div>
                       <div className="max-h-56 overflow-y-auto">
                         {usageCalls.map((c, i) => (
                           <div key={`${c.ts}-${i}`} className="flex items-center gap-2 border-b px-2 py-1 text-xs last:border-b-0">
                             <span className="tabular-nums text-muted-foreground">{fmtTime(c.ts)}</span>
                             <Badge variant="outline" className="font-normal">{c.agent_key || "—"}</Badge>
                             <span className="ml-auto text-muted-foreground">
-                              {c.task_id > 0 ? `Task #${c.task_id}` : c.session_id ? "Chat session" : "—"}
+                              {c.task_id > 0 ? `Task #${c.task_id}` : c.session_id ? "Conversation session" : "—"}
                             </span>
                           </div>
                         ))}
@@ -913,15 +913,15 @@ export default function SkillsPage() {
                   )}
                 </div>
 
-                {/* ── Left column: Linked MCPs + Visibility ── */}
+                {/* ── 左侧：关联 MCP + 可见性 ── */}
                 <div className="space-y-5 lg:min-w-0 lg:flex-1">
                   <div className="space-y-2">
                     <Label className="text-xs text-muted-foreground">
-                      Linked MCPs
-                      <span className="ml-1 font-normal">(tools are disclosed and unlocked only when this Skill is loaded)</span>
+                      Associated MCP
+                      <span className="ml-1 font-normal">(tools disclosed/unlocked when skill is loaded)</span>
                     </Label>
                     {mcpOptions.length === 0 ? (
-                      <p className="text-xs text-muted-foreground">No MCP servers configured. Add one on the &ldquo;MCP&rdquo; page.</p>
+                      <p className="text-xs text-muted-foreground">No MCP yet, add one on the "MCP" page.</p>
                     ) : (
                       <div className="flex flex-wrap gap-x-4 gap-y-2">
                         {mcpOptions.map((m) => (
@@ -950,7 +950,7 @@ export default function SkillsPage() {
                         </label>
                       ))}
                       {agents.length === 0 && (
-                        <span className="text-xs text-muted-foreground">(No agents yet)</span>
+                          <span className="text-xs text-muted-foreground">(No agents yet)</span>
                       )}
                     </div>
                   </div>
@@ -983,46 +983,46 @@ export default function SkillsPage() {
         </div>
       </div>
 
-      {/* ── Delete confirmation dialog ── */}
+      {/* ── 删除二次确认 ── */}
       <AlertDialog open={!!pendingDelete} onOpenChange={(o) => { if (!o) setPendingDelete(null); }}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              {pendingDelete?.kind === "skill" && `Delete Skill "${pendingDelete.skill}"?`}
+              {pendingDelete?.kind === "skill" && `Delete skill "${pendingDelete.skill}"?`}
               {pendingDelete?.kind === "dir" && `Delete folder "${pendingDelete.path}"?`}
               {pendingDelete?.kind === "file" && `Delete file "${pendingDelete.path}"?`}
             </AlertDialogTitle>
             <AlertDialogDescription>
               {pendingDelete?.kind === "skill"
-                ? "This will delete all files, MCP links, and visibility settings for this skill. This action cannot be undone."
+                ? "This will delete all files of the skill, MCP associations, and visibility settings. This action cannot be undone."
                 : pendingDelete?.kind === "dir"
-                  ? "This will delete the folder and all files inside it. This action cannot be undone."
+                  ? "This will also delete all files under this folder. This action cannot be undone."
                   : "This action cannot be undone."}
             </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={deleting}>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              disabled={deleting}
-              onClick={(e) => { e.preventDefault(); void runPendingDelete(); }}
-            >
-              {deleting ? "Deleting…" : "Delete"}
-            </AlertDialogAction>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={deleting}>Cancel</AlertDialogCancel>
+              <AlertDialogAction
+                disabled={deleting}
+                onClick={(e) => { e.preventDefault(); void runPendingDelete(); }}
+              >
+                {deleting ? "Deleting…" : "Delete"}
+              </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
 
-      {/* ── New Skill Sheet ── */}
+      {/* ── 新建 Skill 对话框 ── */}
       <Sheet open={newOpen} onOpenChange={setNewOpen}>
         <SheetContent side="right" className="flex w-full flex-col gap-0 data-[side=right]:sm:max-w-xl">
           <SheetHeader className="px-4 pt-4">
-            <SheetTitle>New Skill</SheetTitle>
+            <SheetTitle>New skill</SheetTitle>
           </SheetHeader>
           <Tabs defaultValue="basic" className="flex min-h-0 flex-1 flex-col">
             <TabsList className="mx-4 mt-3 shrink-0 justify-start">
-              <TabsTrigger value="basic">Basic Info</TabsTrigger>
+              <TabsTrigger value="basic">Basic info</TabsTrigger>
               <TabsTrigger value="mcp">
-                Linked MCPs
+                Associated MCP
                 {newMcps.length > 0 && (
                   <span className="ml-1.5 rounded-full bg-primary px-1.5 py-0.5 text-[10px] leading-none text-primary-foreground">
                     {newMcps.length}
@@ -1039,12 +1039,12 @@ export default function SkillsPage() {
               </TabsTrigger>
             </TabsList>
 
-            {/* Basic Info */}
+            {/* 基本信息 */}
             <TabsContent value="basic" className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-4 pt-4 data-[state=inactive]:hidden">
               <div className="grid gap-1.5">
                 <Label htmlFor="sk-name">Name <span className="text-destructive">*</span></Label>
                 <Input id="sk-name" placeholder="sqli-deepdive" value={newName} onChange={(e) => setNewName(e.target.value)} />
-                <p className="text-muted-foreground text-xs">Lowercase letters, numbers, and hyphens (1–64 chars)</p>
+                <p className="text-muted-foreground text-xs">Lowercase letters, digits, hyphens, 1–64 characters</p>
               </div>
               <div className="grid gap-1.5">
                 <Label htmlFor="sk-desc">Description <span className="text-destructive">*</span></Label>
@@ -1059,23 +1059,23 @@ export default function SkillsPage() {
                 </div>
                 <div className="grid gap-1.5">
                   <Label className="text-muted-foreground text-xs">compatibility</Label>
-                  <Input placeholder="Requires sqlmap, python3" value={newCompat} onChange={(e) => setNewCompat(e.target.value)} />
+                  <Input placeholder="sqlmap, python3" value={newCompat} onChange={(e) => setNewCompat(e.target.value)} />
                 </div>
               </div>
               <div className="flex min-h-0 flex-1 flex-col gap-1.5">
-                <Label htmlFor="sk-inst">Instructions <span className="text-muted-foreground text-xs font-normal">(leave empty to auto-generate skeleton)</span></Label>
+                <Label htmlFor="sk-inst">Content <span className="text-muted-foreground text-xs font-normal">(blank auto-generates a skeleton)</span></Label>
                 <Textarea id="sk-inst"
                   className="min-h-40 flex-1 resize-none font-mono text-sm leading-relaxed"
-                  placeholder={"## Methodology\n\n1. Probe for error-based responses\n2. Distinguish blind injection types\n\nPlace scripts in the scripts/ directory."}
+                  placeholder={"## Execution method\n\n1. Probe for errors first\n2. Distinguish blind injection types\n\nScripts go in the scripts/ directory."}
                   value={newInst} onChange={(e) => setNewInst(e.target.value)} />
               </div>
             </TabsContent>
 
-            {/* Linked MCPs */}
+            {/* 关联 MCP */}
             <TabsContent value="mcp" className="overflow-y-auto px-4 pb-4 pt-4 data-[state=inactive]:hidden">
-              <p className="mb-3 text-xs text-muted-foreground">Tools from selected MCPs are disclosed and unlocked only when this Skill is loaded.</p>
+              <p className="mb-3 text-xs text-muted-foreground">MCP tools are disclosed and unlocked only when the skill is loaded.</p>
               {mcpOptions.length === 0 ? (
-                <p className="text-xs text-muted-foreground">No MCP servers configured. Add one on the &ldquo;MCP&rdquo; page.</p>
+                <p className="text-xs text-muted-foreground">No MCP yet, add one on the "MCP" page.</p>
               ) : (
                 <div className="flex flex-col gap-2">
                   {mcpOptions.map((m) => (
@@ -1093,9 +1093,9 @@ export default function SkillsPage() {
               )}
             </TabsContent>
 
-            {/* Visibility */}
+            {/* 可见性 */}
             <TabsContent value="visibility" className="overflow-y-auto px-4 pb-4 pt-4 data-[state=inactive]:hidden">
-              <p className="mb-3 text-xs text-muted-foreground">Selected agents will have visibility of this Skill immediately upon creation.</p>
+              <p className="mb-3 text-xs text-muted-foreground">Selected agents will see this skill after creation.</p>
               {agents.length === 0 ? (
                 <p className="text-xs text-muted-foreground">(No agents yet)</p>
               ) : (

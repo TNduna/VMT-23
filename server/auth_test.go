@@ -7,22 +7,20 @@ import (
 	"testing"
 )
 
-// GetSetting's return values for "key not found" and "read error" differ only by an
-// error: in both cases value is an empty string. If password-related handlers treat
-// an error as "password not set yet", they will leave the initialization endpoint
-// wide open during database blips — authInit would allow an unauthenticated request
-// to overwrite an existing admin password, and authStatus would send the frontend
-// straight to /setup to do just that.
+// GetSetting differs between "key not found" and "read error" only by the returned error:
+// in both cases the value is an empty string. If password-related handlers treat a read error
+// as "password not set yet", transient database failures would expose the initialization flow:
+// authInit would allow an unauthenticated request to overwrite the existing admin password,
+// and authStatus would redirect the frontend straight to /setup to do so.
 //
-// These two tests close the handler's connection pool to induce read failures and
-// assert that both fail closed.
+// These two tests close the handler's connection pool to induce a read failure and assert both fail closed.
 func TestAuthStatusFailsClosedWhenDataSourceUnavailable(t *testing.T) {
 	m, err := NewManager(t.TempDir(), "")
 	if err != nil {
 		t.Skipf("postgres unavailable (%v)", err)
 	}
 	defer m.Close()
-	// Close the pool so subsequent GetSetting calls return an error instead of sql.ErrNoRows.
+	// Close the pool so subsequent GetSetting returns an error rather than sql.ErrNoRows.
 	if err := m.pg.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -32,13 +30,13 @@ func TestAuthStatusFailsClosedWhenDataSourceUnavailable(t *testing.T) {
 	s.authStatus(w, httptest.NewRequest("GET", "/api/auth/status", nil))
 
 	if w.Code != 503 {
-		t.Fatalf("status=%d want 503 (treating read failure as uninitialized would send user to /setup to overwrite password); body=%s", w.Code, w.Body.String())
+		t.Fatalf("status=%d want 503 (treating read failure as uninitialized would redirect users to /setup to overwrite password); body=%s", w.Code, w.Body.String())
 	}
 	var payload struct {
 		Initialized *bool `json:"initialized"`
 	}
 	if err := json.Unmarshal(w.Body.Bytes(), &payload); err == nil && payload.Initialized != nil {
-		t.Fatalf("should not return initialized on read failure, got %v", *payload.Initialized)
+		t.Fatalf("should not report initialized on read failure, got %v", *payload.Initialized)
 	}
 }
 
@@ -58,7 +56,7 @@ func TestAuthInitFailsClosedWhenDataSourceUnavailable(t *testing.T) {
 	s.authInit(w, httptest.NewRequest("POST", "/api/auth/init", body))
 
 	if w.Code != 503 {
-		t.Fatalf("status=%d want 503 (allowing on read failure would let unauthenticated requests overwrite existing password); body=%s", w.Code, w.Body.String())
+		t.Fatalf("status=%d want 503 (allowing init on read failure would let unauthenticated requests overwrite existing password); body=%s", w.Code, w.Body.String())
 	}
 	if strings.Contains(w.Body.String(), "token") {
 		t.Fatalf("should not issue token on read failure: %s", w.Body.String())
@@ -73,8 +71,8 @@ func TestValidatePassword(t *testing.T) {
 		{"empty", "", true},
 		{"7 chars", "1234567", true},
 		{"8 chars", "12345678", false},
-		{"8 CJK chars counted by runes not bytes", "\u5bc6\u7801\u5bc6\u7801\u5bc6\u7801\u5bc6\u7801", false},
-		{"3 CJK chars are 9 bytes but only 3 runes", "\u5bc6\u7801\u5f3a", true},
+		{"8 multi-byte chars counted by runes not bytes", "\u5bc6\u7801\u5bc6\u7801\u5bc6\u7801\u5bc6\u7801", false},
+		{"3 multi-byte chars are 9 bytes but only 3 runes", "\u5bc6\u7801\u5f3a", true},
 		{"72 bytes", strings.Repeat("a", 72), false},
 		{"73 bytes exceeds bcrypt limit", strings.Repeat("a", 73), true},
 	} {

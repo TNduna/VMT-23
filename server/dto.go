@@ -11,7 +11,7 @@ import (
 )
 
 // DTO/serialization layer: each handler emits EXACTLY the frontend's spec shapes
-// (web/src/lib/types.ts). These reshape db package structs so the
+// (VMT-23/web/src/lib/types.ts). These reshape db package structs so the
 // internal DB model never leaks over the API. The db structs and the frontend are
 // the canonical contracts; this file maps one onto the other.
 
@@ -30,9 +30,12 @@ func rawString(raw json.RawMessage) string {
 
 // ---- Task (frontend "Task") ---- created_at as RFC3339, plus a derived status.
 type TaskDTO struct {
+	DistinctFindings *db.FindingDistinctStats `json:"distinct_findings,omitempty"`
+
 	ID                 string             `json:"id"`
 	ExplorationID      int64              `json:"exploration_id"`
 	Name               string             `json:"name"` // optional task name; empty = unnamed
+	Remark             string             `json:"remark"`
 	CategoryID         *int64             `json:"category_id,omitempty"`
 	CategoryName       string             `json:"category_name,omitempty"`
 	Pinned             bool               `json:"pinned"`
@@ -41,17 +44,22 @@ type TaskDTO struct {
 	Goal               string             `json:"goal"`
 	Status             string             `json:"status"` // created | running | paused | done | failed
 	CreatedAt          string             `json:"created_at"`
-	CreatedUnix        int64              `json:"created_unix"`       // created_at as unix seconds (for run-duration calc)
+	CreatedUnix        int64              `json:"created_unix"`
 	CompletedAt        string             `json:"completed_at"`       // RFC3339 finish time (done/failed); "" if unfinished
 	CompletedUnix      int64              `json:"completed_unix"`     // completed_at as unix seconds (0 if unfinished)
 	LastActivity       int64              `json:"last_activity_unix"` // unix seconds of the last activity (0 if none)
+	RunSeconds         int64              `json:"run_seconds"`
+	ActiveRunSeconds   int64              `json:"active_run_seconds"`
+	RunSegmentStarted  int64              `json:"run_segment_started_unix"`
 	Paused             bool               `json:"paused"`
+	PauseReason        string             `json:"pause_reason,omitempty"`
+	Reconnect          *ProxyReconnectDTO `json:"reconnect,omitempty"`
 	Queued             bool               `json:"queued"`
 	Tokens             TokenTotalDTO      `json:"tokens"` // whole-task token consumption
 	GoalsTotal         int                `json:"goals_total"`
 	GoalsMet           int                `json:"goals_met"`
-	InFlight           int                `json:"in_flight"`                // number of running Workers (intents with state=running)
-	Findings           FindingSeverityDTO `json:"findings"`                 // findings registered for this task (findings table, grouped by severity)
+	InFlight           int                `json:"in_flight"`                // running Worker count (intents with state=running)
+	Findings           FindingSeverityDTO `json:"findings"`                 // finding count for this task (findings table, by severity)
 	LLMProfileID       *int64             `json:"llm_profile_id,omitempty"` // LLM profile used for this task; nil = default
 	LLMProfileIDs      []int64            `json:"llm_profile_ids"`
 	ActiveLLMProfileID *int64             `json:"active_llm_profile_id,omitempty"`
@@ -60,10 +68,20 @@ type TaskDTO struct {
 	SourceTaskIDs      []string           `json:"source_task_ids"`
 	ArchiveBlockedBy   string             `json:"archive_blocked_by_task_id,omitempty"`
 	CompanyIDs         []int64            `json:"company_ids"`
-	CoverageEnabled    bool               `json:"coverage_enabled"` // asset coverage feature toggle (set at creation)
+	CoverageEnabled    bool               `json:"coverage_enabled"` // asset coverage feature flag (set at creation)
+	ShareGlobalAssets  bool               `json:"share_global_assets"`
+	WorkerCount        int                `json:"worker_count"` // Worker count for this task; 0 = use global default
 }
 
-// FindingSeverityDTO is the severity-grouped finding count in the task list (critical/high/medium/low).
+type ProxyReconnectDTO struct {
+	Attempt   int    `json:"attempt"`
+	Max       int    `json:"max"`
+	NextAt    int64  `json:"next_at,omitempty"`
+	Exhausted bool   `json:"exhausted"`
+	LastError string `json:"last_error,omitempty"`
+}
+
+// FindingSeverityDTO is the finding count by severity for task list (critical/high/medium/low).
 type FindingSeverityDTO struct {
 	Critical int `json:"critical"`
 	High     int `json:"high"`
@@ -103,6 +121,7 @@ func tokenTotalDTO(u db.TokenUsage) TokenTotalDTO {
 
 func taskDTO(t *Task, status string) TaskDTO {
 	lifecycle := t.lifecycleSnapshot()
+	runSeconds := taskRunSeconds(lifecycle.ActiveRunSeconds, lifecycle.RunSegmentStartedAt, time.Now().Unix(), status, lifecycle.Paused, lifecycle.Queued)
 	llmState := t.llmStateSnapshot()
 	sourceIDs := make([]string, 0, len(lifecycle.SourceTaskIDs))
 	for _, id := range lifecycle.SourceTaskIDs {
@@ -110,21 +129,32 @@ func taskDTO(t *Task, status string) TaskDTO {
 	}
 	profileIDs := append(make([]int64, 0, len(llmState.ProfileIDs)), llmState.ProfileIDs...)
 	return TaskDTO{
-		ID:                 t.ID,
-		ExplorationID:      t.ExpID,
-		Name:               lifecycle.Name,
-		CategoryID:         lifecycle.CategoryID,
-		CategoryName:       lifecycle.CategoryName,
-		Pinned:             lifecycle.PinnedAt > 0,
-		PinnedAt:           completedRFC(lifecycle.PinnedAt),
-		Description:        t.Description,
-		Goal:               t.Goal,
-		Status:             status,
-		CreatedAt:          rfc3339(time.Unix(t.CreatedAt, 0)),
-		CreatedUnix:        t.CreatedAt,
-		CompletedAt:        completedRFC(lifecycle.CompletedAt),
-		CompletedUnix:      lifecycle.CompletedAt,
-		Paused:             lifecycle.Paused,
+		ID:                t.ID,
+		ExplorationID:     t.ExpID,
+		Name:              lifecycle.Name,
+		Remark:            lifecycle.Remark,
+		CategoryID:        lifecycle.CategoryID,
+		CategoryName:      lifecycle.CategoryName,
+		Pinned:            lifecycle.PinnedAt > 0,
+		PinnedAt:          completedRFC(lifecycle.PinnedAt),
+		Description:       t.Description,
+		Goal:              t.Goal,
+		Status:            status,
+		CreatedAt:         rfc3339(time.Unix(t.CreatedAt, 0)),
+		CreatedUnix:       t.CreatedAt,
+		RunSeconds:        runSeconds,
+		ActiveRunSeconds:  lifecycle.ActiveRunSeconds,
+		RunSegmentStarted: lifecycle.RunSegmentStartedAt,
+		CompletedAt:       completedRFC(lifecycle.CompletedAt),
+		CompletedUnix:     lifecycle.CompletedAt,
+		Paused:            lifecycle.Paused,
+		PauseReason:       lifecycle.PauseReason,
+		Reconnect: func() *ProxyReconnectDTO {
+			if lifecycle.PauseReason != "paused_by_proxy" && lifecycle.ReconnectAttempt == 0 && !lifecycle.ReconnectExhausted {
+				return nil
+			}
+			return &ProxyReconnectDTO{Attempt: lifecycle.ReconnectAttempt, Max: lifecycle.ReconnectMax, NextAt: lifecycle.ReconnectNextAt, Exhausted: lifecycle.ReconnectExhausted, LastError: lifecycle.ReconnectLastError}
+		}(),
 		Queued:             lifecycle.Queued,
 		LLMProfileID:       llmState.ProfileID,
 		LLMProfileIDs:      profileIDs,
@@ -134,6 +164,8 @@ func taskDTO(t *Task, status string) TaskDTO {
 		SourceTaskIDs:      sourceIDs,
 		CompanyIDs:         lifecycle.CompanyIDs,
 		CoverageEnabled:    t.CoverageEnabled,
+		ShareGlobalAssets:  lifecycle.ShareGlobalAssets,
+		WorkerCount:        t.WorkerCount,
 	}
 }
 
@@ -186,7 +218,7 @@ type TaskNodeDTO struct {
 	TS           string `json:"ts"`
 	SourceTaskID string `json:"source_task_id,omitempty"`
 	Inherited    bool   `json:"inherited,omitempty"`
-	DeleteReason string `json:"delete_reason,omitempty"` // deletion reason when intent is soft-deleted (state='deleted')
+	DeleteReason string `json:"delete_reason,omitempty"` // deletion reason when intent soft-deleted (state='deleted')
 }
 
 func taskNodeDTO(n *db.Node) TaskNodeDTO {
@@ -303,21 +335,25 @@ func coverageAssetRefDTO(ref db.AssetRef) CoverageAssetRefDTO {
 // ---- Finding (frontend "Finding") ----
 
 type FindingDTO struct {
+	CaseID    string  `json:"case_id,omitempty"`
+	MemberIDs []int64 `json:"member_ids,omitempty"`
+
 	TrafficCount          int                        `json:"traffic_count"`
 	EvidenceVersion       int64                      `json:"evidence_version"`
 	ReportEvidenceVersion int64                      `json:"report_evidence_version"`
 	ReportStale           bool                       `json:"report_stale"`
 	TrafficBindings       []db.FindingTrafficBinding `json:"traffic_bindings,omitempty"`
 
-	ID        string `json:"id"`
-	FindingID string `json:"finding_id,omitempty"` // standalone findings-table id — the handle for status updates
-	VulnClass string `json:"vulnclass"`
-	Name      string `json:"name,omitempty"` // finding name; frontend falls back to vulnclass when empty
-	Severity  string `json:"severity"`       // critical | high | medium | low
-	Status    string `json:"status"`         // pending | in_progress | confirmed | resolved | fixed | false_positive | ignored | duplicate | risk_accepted
-	Summary   string `json:"summary"`
-	Evidence  string `json:"evidence"`
-	Report    string `json:"report,omitempty"` // detailed report (Markdown); returned only by detail endpoint, empty in list
+	ID                   string `json:"id"`
+	FindingID            string `json:"finding_id,omitempty"` // standalone findings-table id — the handle for status updates
+	VulnClass            string `json:"vulnclass"`
+	Name                 string `json:"name,omitempty"` // finding name; fallback to vulnclass when empty
+	Severity             string `json:"severity"`       // critical | high | medium | low
+	Status               string `json:"status"`         // pending | in_progress | confirmed | resolved | fixed | false_positive | ignored | duplicate | risk_accepted
+	Summary              string `json:"summary"`
+	Evidence             string `json:"evidence"`
+	Report               string `json:"report,omitempty"` // detailed report (Markdown); only in detail endpoint, empty in list
+	ReportConversationID *int64 `json:"report_conversation_id,omitempty"`
 
 	IntentID        string            `json:"intent_id,omitempty"`
 	ParamID         string            `json:"param_id,omitempty"`
@@ -448,14 +484,21 @@ func findingFromDB(f *db.DBFinding, assets map[int64]*db.Asset) FindingDTO {
 		FindingID:    i64s(f.ID),
 		TrafficCount: f.TrafficCount, EvidenceVersion: f.EvidenceVersion, ReportEvidenceVersion: f.ReportEvidenceVersion,
 		ReportStale: f.Report != "" && f.EvidenceVersion != f.ReportEvidenceVersion, TrafficBindings: f.TrafficBindings,
-		VulnClass: f.VulnClass,
-		Name:      f.Name,
-		Severity:  f.Severity,
-		Status:    status,
-		Summary:   f.Summary,
-		Evidence:  f.Evidence,
-		Report:    f.Report,
-		TS:        rfc3339(f.CreatedAt),
+		VulnClass:            f.VulnClass,
+		Name:                 f.Name,
+		Severity:             f.Severity,
+		Status:               status,
+		Summary:              f.Summary,
+		Evidence:             f.Evidence,
+		Report:               f.Report,
+		ReportConversationID: f.ReportConversationID,
+		TS:                   rfc3339(f.CreatedAt),
+	}
+	if f.ExportCaseID > 0 {
+		d.ID = "case:" + i64s(f.ExportCaseID)
+		d.FindingID = ""
+		d.CaseID = i64s(f.ExportCaseID)
+		d.MemberIDs = f.ExportMemberIDs
 	}
 	d.Assets = findingAssetDTOs(f.AssetIDs, assets)
 	if f.TaskID != nil {
@@ -544,11 +587,11 @@ type AgentDTO struct {
 	RunSecs          int    `json:"run_seconds"`
 	WebSearch        bool   `json:"web_search"`
 	InteractiveShell bool   `json:"interactive_shell"`
-	LLMProfileID     *int64 `json:"llm_profile_id"` // bound LLM profile; null = follow task/global
-	// P3 trigger post-processing policy (meaningful only for custom agents).
-	TriggerRunMode     string `json:"trigger_run_mode"`
-	TriggerMergeMode   string `json:"trigger_merge_mode"`
-	TriggerMaxParallel int    `json:"trigger_max_parallel"`
+	LLMProfileID     *int64 `json:"llm_profile_id"` // bound LLM config; null = follow task/global
+// P3 trigger post-processing policy (only meaningful for custom agents).
+TriggerRunMode     string `json:"trigger_run_mode"`
+TriggerMergeMode   string `json:"trigger_merge_mode"`
+TriggerMaxParallel int    `json:"trigger_max_parallel"`
 	// binding counts (populated only by the list endpoint) — shown on agent cards.
 	McpCount   int `json:"mcp_count"`
 	SkillCount int `json:"skill_count"`
@@ -599,29 +642,29 @@ type LLMProfileDTO struct {
 	ThinkingType    string  `json:"thinking_type"`
 	ReasoningEffort string  `json:"reasoning_effort"`
 	IsDefault       bool    `json:"is_default"`
-	// Failover (round-robin) parameters: higher priority is selected first (the active
-	// profile is always first in the chain); pool_exclude=true excludes it as a failover
-	// target, though it can still be explicitly bound to an agent or task.
-	Priority    int  `json:"priority"`
-	PoolExclude bool `json:"pool_exclude"`
-	// Delivery mode: true=streaming (SSE) | false=non-streaming. No omitempty — false
-	// must appear in the response, otherwise the frontend cannot read "non-streaming"
-	// and the toggle would fall back to the streaming default.
-	Streaming bool `json:"streaming"`
-	// Per-response output token cap (0=do not send, use server default), and which
-	// request field name it uses (''=max_tokens | 'max_completion_tokens', meaningful
-	// only for the openai format).
-	MaxTokens      int    `json:"max_tokens"`
-	MaxTokensField string `json:"max_tokens_field"`
-	// Custom session header name: when non-empty, each request includes this HTTP header
-	// with value = current conversation/intent session id. ''=do not send. Used for
-	// gateways that do prompt caching or sticky routing by session-id header.
-	SessionHeaderKey string `json:"session_header_key"`
-	// Per-profile retry overrides (dial / empty response / same-provider safety window).
-	// For each item, attempts: 0=inherit global policy | -1=disable retry at this layer |
-	// >0=count; interval_ms: 0=use default exponential backoff | >0=use this fixed
-	// millisecond interval instead. All 0 = follow global policy completely (historical behavior).
-	Retry db.RetryOverride `json:"retry"`
+// Failover (round-robin) params: higher priority = chosen first (active config is always
+// chain head); pool_exclude=true means not a failover target but can still be explicitly
+// bound by agent/task.
+Priority    int  `json:"priority"`
+PoolExclude bool `json:"pool_exclude"`
+// Transport mode: true = streaming (SSE) | false = non-streaming. No omitempty —
+// false must appear in response so frontend can read "non-streaming"; otherwise
+// switch falls back to default streaming.
+Streaming bool `json:"streaming"`
+// Per-reply output cap (0 = don't send, server default decides), and which request
+// field name it uses ('' = max_tokens | 'max_completion_tokens', only meaningful for
+// openai format).
+MaxTokens      int    `json:"max_tokens"`
+MaxTokensField string `json:"max_tokens_field"`
+// Custom session header name: non-empty sends this HTTP header on every request,
+// header value = current session/intent session id. '' = don't send. Used by
+// gateways doing prompt caching/sticky routing via session-id header.
+SessionHeaderKey string `json:"session_header_key"`
+// This config's retry overrides (connect/empty-response/same-provider safety window).
+// Each item: attempts: 0 = inherit global | -1 = disable layer | >0 = count;
+// interval_ms: 0 = default exponential backoff | >0 = fixed ms interval. All 0 =
+// fully follow global, i.e. legacy behavior.
+Retry db.RetryOverride `json:"retry"`
 }
 
 func llmProfileDTO(p *db.LLMProfile) LLMProfileDTO {
@@ -665,3 +708,4 @@ func idStrings(in []int64) []string {
 	}
 	return out
 }
+

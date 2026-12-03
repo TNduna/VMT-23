@@ -820,3 +820,4 @@ func TestPauseTaskToolUsesOrchestratorCancellationCause(t *testing.T) {
 		t.Fatalf("pause_task cancellation code=%q ok=%v, want paused_by_orchestrator", code, ok)
 	}
 }
+

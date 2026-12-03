@@ -2,6 +2,8 @@
 
 import * as React from "react";
 
+import { useSearchParams } from "next/navigation";
+
 import {
   BuildingIcon,
   ChevronLeftIcon,
@@ -19,6 +21,7 @@ import {
 import { toast } from "sonner";
 
 import { AssetDslSearch } from "@/components/asset-dsl-search";
+import { IntelligencePanel } from "@/components/intelligence-panel";
 import { ScopeTextEditor } from "@/components/scope-text-editor";
 import {
   AlertDialog,
@@ -99,7 +102,7 @@ const PAGE_SIZES = [25, 50, 100, 200];
 
 const TABS: { key: string; label: string; icon: LucideIcon }[] = [
   { key: "company", label: "Companies", icon: BuildingIcon },
-  { key: "root_domain", label: "Root Domains", icon: GlobeIcon },
+  { key: "root_domain", label: "Root domains", icon: GlobeIcon },
   { key: "ip", label: "IP", icon: NetworkIcon },
   { key: "subdomain", label: "Subdomains", icon: GlobeIcon },
   { key: "app", label: "Apps", icon: SmartphoneIcon },
@@ -107,7 +110,38 @@ const TABS: { key: string; label: string; icon: LucideIcon }[] = [
   { key: "endpoint", label: "Endpoints", icon: LinkIcon },
 ];
 
-export default function AssetsPage() {
+function AssetsContent() {
+  const searchParams = useSearchParams();
+  const requestedAsset = searchParams.get("asset") ?? "";
+  const [assetTarget, setAssetTarget] = React.useState<{ id: number; type: string }>();
+  const [assetTargetError, setAssetTargetError] = React.useState("");
+  React.useEffect(() => {
+    let alive = true;
+    setAssetTarget(undefined);
+    setAssetTargetError("");
+    if (!/^[1-9]\d*$/.test(requestedAsset)) return;
+    api
+      .searchAssets(`id==${requestedAsset}`, "", 1)
+      .then((r) => {
+        if (!alive) return;
+        const asset = r.assets[0];
+        if (!asset) {
+          setAssetTargetError(`Asset #${requestedAsset} not found or deleted`);
+          return;
+        }
+        setAssetTarget({ id: asset.id, type: asset.type });
+        setTab(asset.type);
+        setPage(0);
+        setIntelligenceAsset(null);
+      })
+      .catch((e) => {
+        if (alive) setAssetTargetError((e as Error).message);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [requestedAsset]);
+  const [intelligenceAsset, setIntelligenceAsset] = React.useState<number | null>(null);
   const [rows, setRows] = React.useState<Asset[]>([]);
   const [total, setTotal] = React.useState(0);
   const [companies, setCompanies] = React.useState<Company[]>([]);
@@ -192,7 +226,7 @@ export default function AssetsPage() {
     setDeleting(true);
     try {
       const res = await api.deleteAssets(deleteIds);
-      toast.success(`Deleted ${res.deleted} asset(s)`);
+      toast.success(`Deleted ${res.deleted} assets`);
       setSelected(new Set());
       refresh();
     } catch (e) {
@@ -210,7 +244,7 @@ export default function AssetsPage() {
       const res = await api.deleteCompany(companyDeleteTarget.id, companyDeleteAssets);
       const msg =
         companyDeleteAssets && res.assets_deleted > 0
-          ? `Deleted company and ${res.assets_deleted} associated asset(s)`
+          ? `Deleted company, also deleted ${res.assets_deleted} assets`
           : "Deleted company";
       toast.success(msg);
       refresh();
@@ -230,14 +264,14 @@ export default function AssetsPage() {
   // Reset query + page + selection when switching tabs
   // biome-ignore lint/correctness/useExhaustiveDependencies: tab changes intentionally reset tab-local controls.
   React.useEffect(() => {
-    setQuery("");
+    setQuery(assetTarget?.type === tab ? `id==${assetTarget.id}` : "");
     setDslError("");
     setSelected(new Set());
     setRows([]);
     setRowsTab("");
     setTotal(0);
     setLoaded(false);
-  }, [tab]);
+  }, [tab, assetTarget]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: these controls intentionally reset server pagination.
   React.useEffect(() => setPage(0), [tab, size, query]);
@@ -314,21 +348,58 @@ export default function AssetsPage() {
 
   return (
     <div className="flex h-[calc(100vh-6rem)] min-h-0 flex-col gap-4">
+      {assetTargetError ? (
+        <p role="alert" className="text-sm text-destructive">
+          {assetTargetError}
+        </p>
+      ) : null}
+      <Dialog
+        open={intelligenceAsset !== null}
+        onOpenChange={(open) => {
+          if (!open) setIntelligenceAsset(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-5xl">
+          <DialogHeader>
+            <DialogTitle>Associated intelligence for asset #{intelligenceAsset}</DialogTitle>
+            <DialogDescription>View credentials, clues, and sensitive data by source task.</DialogDescription>
+          </DialogHeader>
+          {intelligenceAsset !== null ? (
+            <IntelligencePanel
+              key={intelligenceAsset}
+              scope="assets"
+              scopeId={String(intelligenceAsset)}
+              onNavigate={() => setIntelligenceAsset(null)}
+            />
+          ) : null}
+        </DialogContent>
+      </Dialog>
       <div className="flex items-center justify-between gap-4">
         <div>
           <h1 className="text-xl font-semibold tracking-tight">Assets</h1>
         </div>
         <div className="flex items-center gap-3">
           <span className="text-sm text-muted-foreground">
-            Total <span className="tabular-nums">{totalAssets}</span> asset(s)
+            Total <span className="tabular-nums">{totalAssets}</span> assets
           </span>
+          {tab !== "company" ? (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={selected.size !== 1}
+              title="Select one asset to view associated intelligence"
+              onClick={() => setIntelligenceAsset(Array.from(selected)[0])}
+            >
+              Associated intelligence
+            </Button>
+          ) : null}
           {selected.size > 0 && (
             <Button variant="destructive" size="sm" onClick={() => openDelete(Array.from(selected) as number[])}>
-              <Trash2Icon className="size-3.5" /> Delete Selected ({selected.size})
+              <Trash2Icon className="size-3.5" /> Delete selected ({selected.size})
             </Button>
           )}
           <Button variant="outline" size="sm" onClick={refresh} disabled={loading}>
-            <RefreshCwIcon className={cn("size-4", loading && "animate-spin")} /> Refresh
+              <RefreshCwIcon className={cn("size-4", loading && "animate-spin")} /> Refresh
           </Button>
           <CompanyDialog onSaved={refresh} />
         </div>
@@ -347,16 +418,16 @@ export default function AssetsPage() {
           </TabsList>
         </div>
 
-        {/* Companies */}
+        {/* 企业 */}
         <TabsContent value="company" className="mt-0 flex min-h-0 flex-1 flex-col">
           <Card className="flex min-h-0 flex-1 flex-col overflow-hidden py-0">
             <div className="min-h-0 flex-1 overflow-auto">
               <Table>
                 <TableHeader className="sticky top-0 z-10 bg-card">
                   <TableRow>
-                    <TableHead>Company</TableHead>
-                    <TableHead className="w-24 text-right">Assets</TableHead>
-                    <TableHead>Asset Scope</TableHead>
+                    <TableHead>Companies</TableHead>
+                    <TableHead className="w-24 text-right">Asset count</TableHead>
+                    <TableHead>Asset scope</TableHead>
                     <TableHead className="w-36 text-right">Actions</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -380,7 +451,7 @@ export default function AssetsPage() {
                             ))}
                           </div>
                         ) : (
-                          <span className="text-xs text-muted-foreground">No scope configured</span>
+                          <span className="text-xs text-muted-foreground">Scope not set</span>
                         )}
                       </TableCell>
                       <TableCell className="text-right">
@@ -406,7 +477,7 @@ export default function AssetsPage() {
                   {companies.length === 0 && (
                     <TableRow>
                       <TableCell colSpan={4} className="py-10 text-center text-sm text-muted-foreground">
-                        No companies yet. Click "Add Company" in the top right and fill in the asset scope to automatically claim matching assets.
+                        No companies yet. Click "Add company" at top right and fill in asset scope, the system will automatically claim matching assets.
                       </TableCell>
                     </TableRow>
                   )}
@@ -416,11 +487,11 @@ export default function AssetsPage() {
           </Card>
         </TabsContent>
 
-        {/* Root Domains */}
+        {/* 根域名 */}
         <TabsContent value="root_domain" className="mt-0 flex min-h-0 flex-1 flex-col gap-2">
           {searchBox}
           <AssetCard
-            cols={["", "Domain", "ICP Filing", "Company", ""]}
+            cols={["", "Domain", "ICP filing", "Owner company", ""]}
             loaded={loaded}
             total={total}
             page={page}
@@ -461,7 +532,7 @@ export default function AssetsPage() {
         <TabsContent value="ip" className="mt-0 flex min-h-0 flex-1 flex-col gap-2">
           {searchBox}
           <AssetCard
-            cols={["", "IP", "C-Subnet", "Bound Domains", "Open Ports", ""]}
+            cols={["", "IP", "C segment", "Bound domains", "Open ports", ""]}
             loaded={loaded}
             total={total}
             page={page}
@@ -504,11 +575,11 @@ export default function AssetsPage() {
           </AssetCard>
         </TabsContent>
 
-        {/* Subdomains */}
+        {/* 子域名 */}
         <TabsContent value="subdomain" className="mt-0 flex min-h-0 flex-1 flex-col gap-2">
           {searchBox}
           <AssetCard
-            cols={["", "Domain", "Root Domain", "Record Type", "Record Value", ""]}
+            cols={["", "Domain", "Root domain", "Record type", "Record value", ""]}
             loaded={loaded}
             total={total}
             page={page}
@@ -546,11 +617,11 @@ export default function AssetsPage() {
           </AssetCard>
         </TabsContent>
 
-        {/* Apps */}
+        {/* 应用 */}
         <TabsContent value="app" className="mt-0 flex min-h-0 flex-1 flex-col gap-2">
           {searchBox}
           <AssetCard
-            cols={["", "App Name", "Bundle ID", "Category", "ICP Filing", ""]}
+            cols={["", "App name", "Bundle ID", "Category", "ICP filing", ""]}
             loaded={loaded}
             total={total}
             page={page}
@@ -586,11 +657,11 @@ export default function AssetsPage() {
           </AssetCard>
         </TabsContent>
 
-        {/* Services */}
+        {/* 服务 */}
         <TabsContent value="service" className="mt-0 flex min-h-0 flex-1 flex-col gap-2">
           {searchBox}
           <AssetCard
-            cols={["", "Service", "Domain", "IP", "Port", "Status Code", "Title", "Fingerprints", "Auth", ""]}
+            cols={["", "Service", "Domain", "IP", "Port", "Status code", "Title", "Fingerprint", "Auth", ""]}
             loaded={loaded}
             total={total}
             page={page}
@@ -682,11 +753,11 @@ export default function AssetsPage() {
           </AssetCard>
         </TabsContent>
 
-        {/* Endpoints */}
+        {/* 接口 */}
         <TabsContent value="endpoint" className="mt-0 flex min-h-0 flex-1 flex-col gap-2">
           {searchBox}
           <AssetCard
-            cols={["", "Method", "Full URL", "Parameters", ""]}
+            cols={["", "Method", "Full address", "Params", ""]}
             loaded={loaded}
             total={total}
             page={page}
@@ -737,10 +808,10 @@ export default function AssetsPage() {
       <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Confirm Delete</AlertDialogTitle>
+            <AlertDialogTitle>Confirm delete</AlertDialogTitle>
             <AlertDialogDescription>
               This will permanently delete <span className="font-semibold tabular-nums">{deleteIds.length}</span>{" "}
-              asset record(s). This action cannot be undone.
+              asset records, this action cannot be undone.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -753,7 +824,7 @@ export default function AssetsPage() {
               disabled={deleting}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
-              {deleting ? "Deleting…" : "Confirm Delete"}
+              {deleting ? "Deleting…" : "Confirm delete"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -770,10 +841,10 @@ export default function AssetsPage() {
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete Company · {companyDeleteTarget?.name}</AlertDialogTitle>
+            <AlertDialogTitle>Delete company · {companyDeleteTarget?.name}</AlertDialogTitle>
             <AlertDialogDescription asChild>
               <div className="space-y-3">
-                <p>This will permanently delete the company and its asset scope configuration. This action cannot be undone.</p>
+                <p>This operation will permanently delete this company and its asset scope configuration, cannot be undone.</p>
                 <label
                   htmlFor="delete-assets-opt"
                   className="flex cursor-pointer items-center gap-2.5 rounded-md border p-3 hover:bg-muted/50"
@@ -785,7 +856,7 @@ export default function AssetsPage() {
                   />
                   <span className="text-sm leading-snug">
                     Also delete all assets under this company
-                    <span className="block text-xs text-muted-foreground">Leave unchecked to keep the assets and only remove their company assignment</span>
+                    <span className="block text-xs text-muted-foreground">If not checked, keep assets, only cancel ownership relationship</span>
                   </span>
                 </label>
               </div>
@@ -801,7 +872,7 @@ export default function AssetsPage() {
               disabled={companyDeleting}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
-              {companyDeleting ? "Deleting…" : "Confirm Delete"}
+              {companyDeleting ? "Deleting…" : "Confirm delete"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -951,8 +1022,8 @@ function CompanyAvatar({ name, logo }: { name: string; logo?: string }) {
   );
 }
 
-// Backend warnings describe pre-existing data issues (not errors in the submitted lines); the save itself
-// succeeded. Use a longer toast duration because the user needs to inspect specific assets.
+// 后端返回的 warnings 说的是既有数据问题（不是本次提交的行有错），保存本身已经
+// 成功。给更长的停留时间，因为它需要用户去处理具体的资产，扫一眼标题不够。
 function showScopeWarnings(warnings?: string[]) {
   for (const warning of warnings ?? []) {
     toast.warning(warning, { duration: 15000 });
@@ -971,7 +1042,7 @@ function savedScopeText(company: Company): string {
     .join("\n");
 }
 
-// Adding a company uses a right-side sheet consistent with task and LLM profile editors.
+// 新增企业使用与任务、LLM 编辑一致的右侧抽屉。
 function CompanyDialog({ onSaved }: { onSaved: () => void }) {
   const [open, setOpen] = React.useState(false);
   const [name, setName] = React.useState("");
@@ -987,11 +1058,11 @@ function CompanyDialog({ onSaved }: { onSaved: () => void }) {
 
   const submit = async () => {
     if (!name.trim()) {
-      toast.error("Please enter a company name");
+      toast.error("Please fill in company name");
       return;
     }
     if (parsedScope.errors.length > 0) {
-      toast.error("Please fix invalid asset scope entries");
+      toast.error("Please fix invalid asset scope");
       return;
     }
     setBusy(true);
@@ -999,13 +1070,13 @@ function CompanyDialog({ onSaved }: { onSaved: () => void }) {
       const res = await api.createCompany(name.trim(), parsedScope.rules);
       const added = res.scope_added ?? 0;
       const invalid = res.scope_invalid ?? 0;
-      if (invalid > 0) toast.warning(`Company created with ${added} scope rule(s); ${invalid} invalid line(s)`);
-      else toast.success(`Company created with ${added} scope rule(s)`);
+      if (invalid > 0) toast.warning(`Created company, added ${added} scopes; ${invalid} rows invalid`);
+      else toast.success(`Created company, added ${added} scopes`);
       setOpen(false);
       onSaved();
     } catch (e) {
       const msg = String((e as Error)?.message ?? e);
-      if (/:\s*409$/.test(msg)) toast.error("Company already exists; please choose a different name");
+      if (/:\s*409$/.test(msg)) toast.error("Company already exists, please use a different name");
       else toast.error(`Save failed: ${msg}`);
     } finally {
       setBusy(false);
@@ -1016,21 +1087,21 @@ function CompanyDialog({ onSaved }: { onSaved: () => void }) {
     <Sheet open={open} onOpenChange={setOpen}>
       <SheetTrigger asChild>
         <Button size="sm">
-          <BuildingIcon data-icon="inline-start" /> Add Company
+          <BuildingIcon data-icon="inline-start" /> Add company
         </Button>
       </SheetTrigger>
       <SheetContent className="w-full! max-w-none! gap-0 p-0 sm:w-[520px]! sm:max-w-[520px]!">
         <SheetHeader className="border-b p-6">
-          <SheetTitle>Add Company</SheetTitle>
-          <SheetDescription>Configure the company and its asset scope. Keywords serve only as Agent hints and do not automatically claim assets.</SheetDescription>
+          <SheetTitle>Add company</SheetTitle>
+          <SheetDescription>Configure company and its asset scope. Keywords are only Agent hints, won't auto-assign assets.</SheetDescription>
         </SheetHeader>
         <div className="flex-1 overflow-y-auto p-6">
           <FieldGroup>
             <Field>
-              <FieldLabel htmlFor="cn-name">Company Name</FieldLabel>
+              <FieldLabel htmlFor="cn-name">Company name</FieldLabel>
               <Input
                 id="cn-name"
-                placeholder="e.g. Acme Corp (unique name)"
+                placeholder="e.g. Acme Corp (name must be unique)"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
               />
@@ -1039,11 +1110,11 @@ function CompanyDialog({ onSaved }: { onSaved: () => void }) {
           </FieldGroup>
         </div>
         <SheetFooter className="flex-row justify-end gap-2 border-t p-4">
-          <Button variant="outline" onClick={() => setOpen(false)} disabled={busy}>
-            Cancel
-          </Button>
-          <Button onClick={submit} disabled={busy || !name.trim() || parsedScope.errors.length > 0}>
-            {busy ? "Saving…" : "Save"}
+            <Button variant="outline" onClick={() => setOpen(false)} disabled={busy}>
+              Cancel
+            </Button>
+            <Button onClick={submit} disabled={busy || !name.trim() || parsedScope.errors.length > 0}>
+              {busy ? "Saving…" : "Save"}
           </Button>
         </SheetFooter>
       </SheetContent>
@@ -1051,7 +1122,7 @@ function CompanyDialog({ onSaved }: { onSaved: () => void }) {
   );
 }
 
-// Edit (overwrite) asset scope dialog
+// 编辑（覆盖）资产范围弹窗
 function EditScopeDialog({ company, onSaved }: { company: Company; onSaved: () => void }) {
   const [open, setOpen] = React.useState(false);
   const [scopeText, setScopeText] = React.useState("");
@@ -1071,15 +1142,15 @@ function EditScopeDialog({ company, onSaved }: { company: Company; onSaved: () =
 
   const submit = async () => {
     if (parsedScope.errors.length > 0) {
-      toast.error("Please fix invalid asset scope entries");
+      toast.error("Please fix invalid asset scope");
       return;
     }
     setBusy(true);
     try {
       const res = await api.updateCompanyScope(company.id, parsedScope.rules, reason);
       const errCount = res.invalid ?? 0;
-      if (errCount > 0) toast.warning(`Saved; ${errCount} invalid line(s)`);
-      else toast.success(`Scope updated (${res.added} rule(s) total)`);
+      if (errCount > 0) toast.warning(`Saved; ${errCount} rows invalid`);
+      else toast.success(`Scope updated, total ${res.added} entries`);
       showScopeWarnings(res.warnings);
       setOpen(false);
       onSaved();
@@ -1093,15 +1164,15 @@ function EditScopeDialog({ company, onSaved }: { company: Company; onSaved: () =
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button variant="outline" size="sm" className="h-7">
-          Edit
+          <Button variant="outline" size="sm" className="h-7">
+            Edit
         </Button>
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Edit Asset Scope · {company.name}</DialogTitle>
+          <DialogTitle>Edit asset scope · {company.name}</DialogTitle>
           <DialogDescription>
-            Saving will replace all existing scope rules. ICP filings match assets exactly; company keywords serve only as Agent hints.
+            Editing will replace all existing scopes. ICP precisely matches assets, company keywords are only Agent hints.
           </DialogDescription>
         </DialogHeader>
         <FieldGroup className="py-2">
@@ -1112,10 +1183,10 @@ function EditScopeDialog({ company, onSaved }: { company: Company; onSaved: () =
             parsed={parsedScope}
           />
           <Field>
-            <FieldLabel htmlFor="es-reason">Attribution Basis (Optional)</FieldLabel>
+            <FieldLabel htmlFor="es-reason">Ownership basis (optional)</FieldLabel>
             <Input
               id="es-reason"
-              placeholder="e.g. Certificate / WHOIS / ASN evidence"
+              placeholder="e.g. certificate / whois / ASN evidence"
               value={reason}
               onChange={(e) => setReason(e.target.value)}
             />
@@ -1126,7 +1197,7 @@ function EditScopeDialog({ company, onSaved }: { company: Company; onSaved: () =
             Cancel
           </Button>
           <Button onClick={submit} disabled={busy || parsedScope.errors.length > 0}>
-            {busy ? "Saving…" : "Overwrite & Save"}
+            {busy ? "Saving…" : "Overwrite save"}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -1134,7 +1205,7 @@ function EditScopeDialog({ company, onSaved }: { company: Company; onSaved: () =
   );
 }
 
-// Append asset scope dialog
+// 追加资产范围弹窗
 function AppendScopeDialog({ company, onSaved }: { company: Company; onSaved: () => void }) {
   const [open, setOpen] = React.useState(false);
   const [scopeText, setScopeText] = React.useState("");
@@ -1150,19 +1221,19 @@ function AppendScopeDialog({ company, onSaved }: { company: Company; onSaved: ()
 
   const submit = async () => {
     if (parsedScope.rules.length === 0) {
-      toast.error("Please enter scope rules to append");
+      toast.error("Please fill in scopes to append");
       return;
     }
     if (parsedScope.errors.length > 0) {
-      toast.error("Please fix invalid asset scope entries");
+      toast.error("Please fix invalid asset scope");
       return;
     }
     setBusy(true);
     try {
       const res = await api.addCompanyScope(company.id, parsedScope.rules, reason);
       const errCount = res.invalid ?? 0;
-      if (errCount > 0) toast.warning(`Saved; ${errCount} invalid line(s)`);
-      else toast.success(`Appended ${res.added} scope rule(s)`);
+      if (errCount > 0) toast.warning(`Saved; ${errCount} rows invalid`);
+      else toast.success(`Appended ${res.added} scopes`);
       showScopeWarnings(res.warnings);
       setOpen(false);
       onSaved();
@@ -1176,14 +1247,14 @@ function AppendScopeDialog({ company, onSaved }: { company: Company; onSaved: ()
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button variant="outline" size="sm" className="h-7">
-          Append
+          <Button variant="outline" size="sm" className="h-7">
+            Append
         </Button>
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Append Asset Scope · {company.name}</DialogTitle>
-          <DialogDescription>New rules will be appended to the existing scope. ICP filings match assets exactly; company keywords serve only as Agent hints.</DialogDescription>
+          <DialogTitle>Append asset scope · {company.name}</DialogTitle>
+          <DialogDescription>New scopes will be appended to existing scopes. ICP precisely matches assets, company keywords are only Agent hints.</DialogDescription>
         </DialogHeader>
         <FieldGroup className="py-2">
           <ScopeTextEditor
@@ -1193,10 +1264,10 @@ function AppendScopeDialog({ company, onSaved }: { company: Company; onSaved: ()
             parsed={parsedScope}
           />
           <Field>
-            <FieldLabel htmlFor="as-reason">Attribution Basis (Optional)</FieldLabel>
+            <FieldLabel htmlFor="as-reason">Ownership basis (optional)</FieldLabel>
             <Input
               id="as-reason"
-              placeholder="e.g. Certificate / WHOIS / ASN evidence"
+              placeholder="e.g. certificate / whois / ASN evidence"
               value={reason}
               onChange={(e) => setReason(e.target.value)}
             />
@@ -1212,5 +1283,13 @@ function AppendScopeDialog({ company, onSaved }: { company: Company; onSaved: ()
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+export default function AssetsPage() {
+  return (
+    <React.Suspense fallback={null}>
+      <AssetsContent />
+    </React.Suspense>
   );
 }

@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { AlertTriangle, ShieldCheck } from "lucide-react";
+import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -15,6 +16,7 @@ import { api } from "@/lib/api";
 import { auth } from "@/lib/auth";
 
 export default function LoginPage() {
+  const { t } = useTranslation();
   const router = useRouter();
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -25,7 +27,7 @@ export default function LoginPage() {
   const [readToEnd, setReadToEnd] = useState(false);
   const termsBodyRef = useRef<HTMLDivElement>(null);
 
-  // The user must scroll to the bottom of the terms (including when the content fits without scrolling) before clicking "Agree".
+  // 滚动到条款底部（含无需滚动即可完整展示的情况）方可点击「同意」。
   function handleTermsScroll() {
     const el = termsBodyRef.current;
     if (!el) return;
@@ -34,18 +36,18 @@ export default function LoginPage() {
 
   useEffect(() => {
     if (!termsOpen) return;
-    // Reset when opened, and handle the case where the content fits on one screen without scrolling.
+    // 打开时重置，并处理内容本就不足一屏、无法触发滚动的场景。
     setReadToEnd(false);
     const el = termsBodyRef.current;
     if (el && el.scrollHeight <= el.clientHeight + 8) setReadToEnd(true);
   }, [termsOpen]);
 
   useEffect(() => {
-    // Redirect straight to the main view if already logged in (no middleware handles this redirect in static export).
+    // 已登录直接进主界面（静态导出下无 middleware 代劳这层跳转）。
     const token = auth.getToken();
     if (token) {
-      // localStorage may still hold credentials while the cookie was lost. Sync first, then trigger a fresh navigation
-      // so server guards or route caches don't bounce the redirect back to the login page while still checking.
+      // localStorage 可能仍有凭据但 cookie 已丢失。先同步，再发起全新请求，
+      // 避免服务端守卫或路由缓存把跳转送回仍处于 checking 状态的登录页。
       auth.setToken(token);
       window.location.replace("/function/tasks");
       return;
@@ -55,24 +57,24 @@ export default function LoginPage() {
       .then(({ initialized }) => {
         if (!initialized) router.replace("/setup");
       })
-      .catch(() => setError("Unable to connect to backend service"))
+      .catch(() => setError(t("auth.setup.connection_failed")))
       .finally(() => setChecking(false));
-  }, [router]);
+  }, [router, t]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!agreed) {
-      setError("Please read and agree to the Terms of Use first");
+      setError(t("auth.login.agree_required"));
       return;
     }
     setLoading(true);
     setError("");
     try {
-      const { token } = await api.login("VMT-23", password);
+      const { token } = await api.login("CAUTIOUSMEMORY", password);
       auth.setToken(token);
       window.location.replace("/function/tasks");
     } catch {
-      setError("Invalid username or password");
+      setError(t("auth.login.login_error"));
     } finally {
       setLoading(false);
     }
@@ -81,7 +83,7 @@ export default function LoginPage() {
   if (checking) {
     return (
       <div role="status" className="flex min-h-dvh items-center justify-center text-muted-foreground">
-        Checking login status…
+        {t("auth.login.checking")}
       </div>
     );
   }
@@ -95,7 +97,7 @@ export default function LoginPage() {
           <div className="absolute size-60 rounded-full border border-primary-foreground/15" />
           <div className="absolute size-40 rounded-full border border-primary-foreground/20" />
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/logo.png" alt="VMT-23" width={160} height={160} className="relative brightness-0 invert" />
+          <img src="/logo.png" alt="CAUTIOUSMEMORY" width={160} height={160} className="relative brightness-0 invert" />
         </div>
       </div>
 
@@ -103,22 +105,22 @@ export default function LoginPage() {
       <div className="flex w-full items-center justify-center bg-background p-8 lg:w-2/3">
         <div className="w-full max-w-md space-y-10 py-24 lg:py-32">
           <div className="space-y-4 text-center">
-            <h2 className="text-2xl font-medium tracking-tight">Sign In</h2>
-            <p className="mx-auto max-w-xl text-muted-foreground">Welcome back. Enter your password to continue to VMT-23.</p>
+            <h2 className="font-medium text-2xl tracking-tight">{t("auth.login.title")}</h2>
+            <p className="mx-auto max-w-xl text-muted-foreground">{t("auth.login.welcome")}</p>
           </div>
           <form onSubmit={handleSubmit} className="flex flex-col gap-4">
             <div className="space-y-1.5">
-              <Label htmlFor="username">Username</Label>
-              <Input id="username" value="VMT-23" readOnly className="bg-muted text-muted-foreground" />
+              <Label htmlFor="username">{t("auth.login.username")}</Label>
+              <Input id="username" value="CAUTIOUSMEMORY" readOnly className="bg-muted text-muted-foreground" />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="password">Password</Label>
+              <Label htmlFor="password">{t("auth.login.password")}</Label>
               <Input
                 id="password"
                 type="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="Enter your password"
+                placeholder={t("auth.login.password_placeholder")}
                 autoFocus
                 autoComplete="current-password"
               />
@@ -130,20 +132,20 @@ export default function LoginPage() {
                 onCheckedChange={(v) => setAgreed(v === true)}
                 className="mt-0.5"
               />
-              <Label htmlFor="agree-terms" className="text-sm font-normal leading-relaxed text-muted-foreground">
-                I have read and agree to the
+              <Label htmlFor="agree-terms" className="font-normal text-muted-foreground text-sm leading-relaxed">
+                {t("auth.login.agree_prefix")}
                 <button
                   type="button"
                   onClick={() => setTermsOpen(true)}
-                  className="mx-1 font-medium text-primary underline-offset-4 hover:underline"
+                  className="mx-0.5 font-medium text-primary underline-offset-4 hover:underline"
                 >
-                  Terms of Use
+                  {t("auth.login.terms_link")}
                 </button>
               </Label>
             </div>
-            {error && <p className="text-sm text-destructive">{error}</p>}
+            {error && <p className="text-destructive text-sm">{error}</p>}
             <Button type="submit" className="w-full" disabled={loading || !password || !agreed}>
-              {loading ? "Signing in..." : "Sign In"}
+              {loading ? t("auth.login.submitting") : t("auth.login.submit")}
             </Button>
           </form>
         </div>
@@ -156,137 +158,115 @@ export default function LoginPage() {
               <ShieldCheck className="size-5" />
             </div>
             <div className="space-y-0.5">
-              <DialogTitle className="text-base">VMT-23 Terms of Use &amp; Disclaimer</DialogTitle>
-              <p className="text-xs text-muted-foreground">
-                Version v1.0 · Effective Date: 2026-09-18 · Please read all terms carefully before signing in
-              </p>
+              <DialogTitle className="text-base">{t("auth.terms.title")}</DialogTitle>
+              <p className="text-muted-foreground text-xs">{t("auth.terms.version")}</p>
             </div>
           </DialogHeader>
 
           <div
             ref={termsBodyRef}
             onScroll={handleTermsScroll}
-            className="max-h-[60vh] space-y-5 overflow-y-auto px-6 py-5 text-sm leading-relaxed text-muted-foreground"
+            className="max-h-[60vh] space-y-5 overflow-y-auto px-6 py-5 text-muted-foreground text-sm leading-relaxed"
           >
             <p className="rounded-lg border bg-muted/40 p-3 text-foreground/80">
-              This Terms of Use &amp; Disclaimer (hereinafter referred to as &ldquo;this Statement&rdquo;) constitutes an agreement between you and the VMT-23 project authors and contributors regarding your use of this software. Please read and understand all terms carefully before use, especially the disclaimers, limitations of liability, and prohibitive clauses highlighted in bold or colored blocks.
-              <span className="font-medium text-foreground">
-                {" "}
-                By downloading, installing, accessing, or using this software in any way, you acknowledge that you have read, understood, and agreed to be bound by all terms of this Statement.
-              </span>
+              {t("auth.terms.intro")}
+              <span className="font-medium text-foreground">{t("auth.terms.intro_emphasis")}</span>
             </p>
 
             <section className="space-y-1.5">
               <h4 className="flex items-center gap-2 font-medium text-foreground">
-                <span className="flex size-5 items-center justify-center rounded-md bg-muted text-xs font-semibold text-muted-foreground">
+                <span className="flex size-5 items-center justify-center rounded-md bg-muted font-semibold text-muted-foreground text-xs">
                   1
                 </span>
-                Article 1 · Definitions &amp; Open-Source License
+                {t("auth.terms.section_1_title")}
               </h4>
-              <p className="pl-7">
-                This software (VMT-23) is an open-source program released under the GNU Affero General Public License v3.0 (AGPL-3.0). You may freely use, copy, modify, and distribute this software under the terms of that license; however, any derivative works (including online services provided to third parties over a network) must also be licensed under AGPL-3.0 with complete corresponding source code made available to users. The full terms of AGPL-3.0 are governed by the accompanying LICENSE file.
-              </p>
+              <p className="pl-7">{t("auth.terms.section_1_body")}</p>
             </section>
 
             <section className="space-y-1.5">
               <h4 className="flex items-center gap-2 font-medium text-foreground">
-                <span className="flex size-5 items-center justify-center rounded-md bg-muted text-xs font-semibold text-muted-foreground">
+                <span className="flex size-5 items-center justify-center rounded-md bg-muted font-semibold text-muted-foreground text-xs">
                   2
                 </span>
-                Article 2 · Permitted Scope of Use
+                {t("auth.terms.section_2_title")}
               </h4>
-              <p className="pl-7">
-                This software is intended solely for personal learning, code research, exploration of security technology principles, and technical verification within locally isolated environments that you build and control yourself. It is suitable only for non-offensive, non-destructive purposes such as education, academic research, and code review. Except as expressly permitted in this article, you may not use this software for any other purpose.
-              </p>
+              <p className="pl-7">{t("auth.terms.section_2_body")}</p>
             </section>
 
             <section className="space-y-2">
               <h4 className="flex items-center gap-2 font-medium text-destructive">
-                <span className="flex size-5 items-center justify-center rounded-md bg-destructive/10 text-xs font-semibold text-destructive">
+                <span className="flex size-5 items-center justify-center rounded-md bg-destructive/10 font-semibold text-destructive text-xs">
                   3
                 </span>
                 <AlertTriangle className="size-4" />
-                Article 3 · Prohibited Conduct
+                {t("auth.terms.section_3_title")}
               </h4>
               <ul className="ml-7 list-decimal space-y-1.5 rounded-lg border border-destructive/20 bg-destructive/5 p-3 pl-8 text-foreground/80 marker:text-destructive/70">
-                <li>
-                  Strictly prohibited from scanning, probing, exploiting, or attacking any website, online service, or networked system owned by others or third parties (regardless of whether authorization has been obtained or whether the asset belongs to you);
-                </li>
-                <li>Strictly prohibited from using this software in any real-world penetration testing, offensive/defensive engagements, red/blue team exercises, or production environments;</li>
-                <li>Strictly prohibited from using this software for unauthorized intrusion, data theft, extortion, denial-of-service (DoS/DDoS), or any destructive or criminal activities;</li>
-                <li>Strictly prohibited from removing, altering, or circumventing any copyright, license, or security notices in this software or its outputs;</li>
-                <li>Strictly prohibited from engaging in any activity that violates the laws, regulations, or regulatory requirements of your country or region.</li>
+                <li>{t("auth.terms.prohibition_1")}</li>
+                <li>{t("auth.terms.prohibition_2")}</li>
+                <li>{t("auth.terms.prohibition_3")}</li>
+                <li>{t("auth.terms.prohibition_4")}</li>
+                <li>{t("auth.terms.prohibition_5")}</li>
               </ul>
             </section>
 
             <section className="space-y-1.5">
               <h4 className="flex items-center gap-2 font-medium text-foreground">
-                <span className="flex size-5 items-center justify-center rounded-md bg-muted text-xs font-semibold text-muted-foreground">
+                <span className="flex size-5 items-center justify-center rounded-md bg-muted font-semibold text-muted-foreground text-xs">
                   4
                 </span>
-                Article 4 · Intellectual Property
+                {t("auth.terms.section_4_title")}
               </h4>
-              <p className="pl-7">
-                The copyright and related intellectual property rights of this software belong to the project authors and contributors, and corresponding rights are granted to you within the scope of the AGPL-3.0 license. Except for the rights expressly granted under that license, this Statement does not grant you any other rights, either express or implied.
-              </p>
+              <p className="pl-7">{t("auth.terms.section_4_body")}</p>
             </section>
 
             <section className="space-y-1.5">
               <h4 className="flex items-center gap-2 font-medium text-foreground">
-                <span className="flex size-5 items-center justify-center rounded-md bg-muted text-xs font-semibold text-muted-foreground">
+                <span className="flex size-5 items-center justify-center rounded-md bg-muted font-semibold text-muted-foreground text-xs">
                   5
                 </span>
-                Article 5 · Data &amp; Privacy
+                {t("auth.terms.section_5_title")}
               </h4>
-              <p className="pl-7">
-                This software is a self-hosted open-source program. The authors do not operate any centralized service and do not collect or upload your usage data. All data generated, processed, or accessed during your use of the software is under your sole control, and you are solely responsible for its legality and security; any consequences arising from improper data handling shall be borne by you alone.
-              </p>
+              <p className="pl-7">{t("auth.terms.section_5_body")}</p>
             </section>
 
             <section className="space-y-1.5">
               <h4 className="flex items-center gap-2 font-medium text-foreground">
-                <span className="flex size-5 items-center justify-center rounded-md bg-muted text-xs font-semibold text-muted-foreground">
+                <span className="flex size-5 items-center justify-center rounded-md bg-muted font-semibold text-muted-foreground text-xs">
                   6
                 </span>
-                Article 6 · Compliance &amp; Legal Liability
+                {t("auth.terms.section_6_title")}
               </h4>
               <p className="pl-7">
-                You are solely responsible for complying with all applicable laws and regulations in your country or region regarding cybersecurity, data security, personal information protection, and computer crimes (including, in Mainland China, the Cybersecurity Law, Data Security Law, Personal Information Protection Law, and related judicial interpretations).
-                <span className="font-medium text-foreground">
-                  {" "}
-                  All legal liabilities and consequences arising from your violation of such laws, regulations, or the terms of this Statement shall be borne independently by you, and the authors and contributors of this software shall bear no responsibility.
-                </span>
+                {t("auth.terms.section_6_body")}
+                <span className="font-medium text-foreground">{t("auth.terms.section_6_emphasis")}</span>
               </p>
             </section>
 
             <section className="space-y-1.5">
               <h4 className="flex items-center gap-2 font-medium text-foreground">
-                <span className="flex size-5 items-center justify-center rounded-md bg-muted text-xs font-semibold text-muted-foreground">
+                <span className="flex size-5 items-center justify-center rounded-md bg-muted font-semibold text-muted-foreground text-xs">
                   7
                 </span>
-                Article 7 · Disclaimer of Warranties &amp; Limitation of Liability
+                {t("auth.terms.section_7_title")}
               </h4>
-              <p className="pl-7">
-                This software is provided &ldquo;AS IS&rdquo; and &ldquo;AS AVAILABLE&rdquo; without warranties of any kind, either express or implied, including but not limited to warranties of merchantability, fitness for a particular purpose, accuracy, and non-infringement. To the maximum extent permitted by applicable law, the authors and contributors of this software shall not be liable for any direct, indirect, incidental, special, or consequential damages arising out of the use or inability to use this software (whether used properly or improperly), including but not limited to data loss, system damage, business interruption, lost profits, or legal disputes.
-              </p>
+              <p className="pl-7">{t("auth.terms.section_7_body")}</p>
             </section>
 
             <section className="space-y-1.5">
               <h4 className="flex items-center gap-2 font-medium text-foreground">
-                <span className="flex size-5 items-center justify-center rounded-md bg-muted text-xs font-semibold text-muted-foreground">
+                <span className="flex size-5 items-center justify-center rounded-md bg-muted font-semibold text-muted-foreground text-xs">
                   8
                 </span>
-                Article 8 · Amendments &amp; Final Interpretation
+                {t("auth.terms.section_8_title")}
               </h4>
-              <p className="pl-7">
-                The authors reserve the right to update this Statement from time to time in accordance with laws and regulations or project needs. Updated versions will be distributed with the project and take effect upon publication; your continued use of this software constitutes acceptance of the revised terms. To the extent permitted by law, the right of final interpretation of this Statement belongs to the project authors. If any provision of this Statement is held to be invalid, the validity of the remaining provisions shall not be affected.
-              </p>
+              <p className="pl-7">{t("auth.terms.section_8_body")}</p>
             </section>
           </div>
 
           <DialogFooter className="mx-0 mb-0 flex-col items-stretch gap-2 rounded-b-xl px-6 sm:flex-row sm:items-center sm:justify-between">
-            <p className="text-xs text-muted-foreground">
-              {readToEnd ? "You have scrolled through all terms" : "Please scroll to the bottom of the terms before confirming"}
+            <p className="text-muted-foreground text-xs">
+              {readToEnd ? t("auth.terms.read_all") : t("auth.terms.scroll_to_end")}
             </p>
             <DialogClose asChild>
               <Button
@@ -297,7 +277,7 @@ export default function LoginPage() {
                   setError("");
                 }}
               >
-                I have read and agree to all terms
+                {t("auth.terms.agree_button")}
               </Button>
             </DialogClose>
           </DialogFooter>

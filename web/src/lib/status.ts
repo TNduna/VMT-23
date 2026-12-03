@@ -1,5 +1,5 @@
-// Centralised status → color/label semantics, reused across the whole app.
-// Spec §8.3: intent / coverage / task / severity each have a consistent color set.
+// Centralised status -> color/label semantics, reused across the whole app.
+// Spec §8.3: Intent / Coverage / Task / Severity each have a consistent color set.
 
 export type Tone = "neutral" | "blue" | "green" | "amber" | "red" | "rose" | "violet" | "slate";
 
@@ -9,7 +9,7 @@ export const toneClasses: Record<Tone, string> = {
   green: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/20",
   amber: "bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/20",
   red: "bg-red-500/15 text-red-600 dark:text-red-400 border-red-500/20",
-  // rose is used for "Critical" — solid high-emphasis fill, visually distinct from the soft red outline of "High".
+  // rose used for "Critical" — solid high emphasis, visually more prominent than "High" soft red outline.
   rose: "bg-rose-600 text-white border-rose-600 dark:bg-rose-600 dark:text-white",
   violet: "bg-violet-500/15 text-violet-600 dark:text-violet-400 border-violet-500/20",
   slate: "bg-slate-500/15 text-slate-600 dark:text-slate-400 border-slate-500/20",
@@ -32,17 +32,17 @@ interface StatusMeta {
 }
 
 const intent: Record<string, StatusMeta> = {
-  open: { label: "Open", tone: "slate" },
+  open: { label: "Pending pickup", tone: "slate" },
   running: { label: "Running", tone: "blue" },
   paused: { label: "Paused", tone: "amber" },
-  done: { label: "Done", tone: "green" },
-  // blocked = model/API/network retries exhausted, so this intent never really ran (not target blocking).
-  blocked: { label: "Error", tone: "red" },
-  // exhausted = cut off mid-run upon hitting step/time budget, writing back partial results (not direction exhausted).
-  exhausted: { label: "Budget Exhausted", tone: "violet" },
-  // stopped = legacy soft-deleted status (retained for historical data).
+  done: { label: "Completed", tone: "green" },
+  // blocked = model/API/network failure retries exhausted, this intent never truly explored (non-target interception).
+  blocked: { label: "Execution error", tone: "red" },
+  // exhausted = reached step/time budget and was cut mid-way, only partial results written back (non-direction fully explored).
+  exhausted: { label: "Budget exhausted", tone: "violet" },
+  // stopped = historical soft-delete status (retained, historical data).
   stopped: { label: "Stopped", tone: "slate" },
-  // deleted = soft-deleted by user (retains node and lineage; see delete_reason field for reason).
+  // deleted = user soft-deleted this intent (retained nodes and lineage, deletion reason in delete_reason field).
   deleted: { label: "Deleted", tone: "slate" },
 };
 
@@ -53,7 +53,7 @@ const task: Record<string, StatusMeta> = {
   paused: { label: "Paused", tone: "amber" },
   done: { label: "Completed", tone: "green" },
   failed: { label: "Failed", tone: "red" },
-  timeout: { label: "Timed Out", tone: "amber" },
+  timeout: { label: "Timed out", tone: "amber" },
 };
 
 const severity: Record<string, StatusMeta> = {
@@ -63,16 +63,24 @@ const severity: Record<string, StatusMeta> = {
   low: { label: "Low", tone: "slate" },
 };
 
+export const SEVERITY_FILTER_OPTIONS = [
+  ["all", "All"],
+  ["critical", severity.critical.label],
+  ["high", severity.high.label],
+  ["medium", severity.medium.label],
+  ["low", severity.low.label],
+] as const;
+
 const finding: Record<string, StatusMeta> = {
   pending: { label: "Pending", tone: "amber" },
-  in_progress: { label: "In Progress", tone: "blue" },
+  in_progress: { label: "In progress", tone: "blue" },
   confirmed: { label: "Confirmed", tone: "red" },
   resolved: { label: "Resolved", tone: "green" },
   fixed: { label: "Fixed", tone: "green" },
-  false_positive: { label: "False Positive", tone: "slate" },
+  false_positive: { label: "False positive", tone: "slate" },
   ignored: { label: "Ignored", tone: "neutral" },
   duplicate: { label: "Duplicate", tone: "neutral" },
-  risk_accepted: { label: "Risk Accepted", tone: "violet" },
+  risk_accepted: { label: "Risk accepted", tone: "violet" },
 };
 
 const engine: Record<string, StatusMeta> = {
@@ -83,7 +91,7 @@ const engine: Record<string, StatusMeta> = {
 };
 
 const goal: Record<string, StatusMeta> = {
-  open: { label: "In Progress", tone: "blue" },
+  open: { label: "In progress", tone: "blue" },
   met: { label: "Met", tone: "green" },
   abandoned: { label: "Abandoned", tone: "slate" },
 };
@@ -96,20 +104,28 @@ const audit: Record<string, StatusMeta> = {
 const node: Record<string, StatusMeta> = {
   observed: { label: "Observed", tone: "slate" },
   confirmed: { label: "Confirmed", tone: "green" },
-  tombstoned: { label: "Deprecated", tone: "neutral" },
+  tombstoned: { label: "Tombstoned", tone: "neutral" },
 };
 
-// Notification delivery status. `sending` uses blue rather than amber: it doesn't mean "problematic",
-// but rather "claimed and currently sending", distinguishing it from the waiting semantics of `pending`.
+// Delivery push status. sending uses blue instead of amber: it's not "problematic",
+// but "picked up and sending", distinguishable from pending's waiting semantics.
 const delivery: Record<string, StatusMeta> = {
   pending: { label: "Pending", tone: "amber" },
   sending: { label: "Sending", tone: "blue" },
-  sent: { label: "Delivered", tone: "green" },
+  sent: { label: "Sent", tone: "green" },
   failed: { label: "Failed", tone: "red" },
   skipped: { label: "Skipped", tone: "neutral" },
 };
 
+// Intelligence category colors are shared by task, asset and detail views.
+const intelligence: Record<string, StatusMeta> = {
+  credential: { label: "Credentials", tone: "violet" },
+  lead: { label: "Key lead", tone: "blue" },
+  sensitive_data: { label: "Sensitive data", tone: "amber" },
+};
+
 const maps = {
+  intelligence,
   intent,
   task,
   severity,

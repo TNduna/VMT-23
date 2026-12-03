@@ -38,7 +38,7 @@ export default function AssetSyncPage() {
     <div className="p-4 md:p-6">
       <div className="mb-4">
         <h1 className="font-semibold text-xl">Asset Sync</h1>
-        <p className="text-muted-foreground text-sm">Synchronize assets into the repository from external data sources</p>
+        <p className="text-muted-foreground text-sm">Sync assets from external data sources</p>
       </div>
       <Tabs defaultValue="scopesentry">
         <TabsList>
@@ -79,7 +79,7 @@ function ScopeSentryPanel() {
       ) : (
         <Card>
           <CardContent className="py-8 text-center text-muted-foreground text-sm">
-            Once the data source is ready, you can select projects or tasks to synchronize.
+            Data source ready, then select project / task to sync.
           </CardContent>
         </Card>
       )}
@@ -87,7 +87,7 @@ function ScopeSentryPanel() {
   );
 }
 
-// ── Data Source Status Card ──────────────────────────────────────────────────
+// ── 数据源状态卡 ─────────────────────────────────────────────────────────────
 
 function DataSourceCard({
   status,
@@ -110,7 +110,7 @@ function DataSourceCard({
     setBusy(true);
     try {
       await api.ssDatasource({});
-      toast.success("ScopeSentry data source created; please enter the URL and API key");
+      toast.success("Created ScopeSentry data source, fill in address and key");
       onChanged();
     } catch (e) {
       toast.error(`Creation failed: ${(e as Error).message}`);
@@ -120,11 +120,11 @@ function DataSourceCard({
   };
 
   const save = async () => {
-    if (!url.trim()) return toast.error("Please enter the MCP URL");
+    if (!url.trim()) return toast.error("Please fill in MCP address");
     setBusy(true);
     try {
       const r = await api.ssDatasource({ url: url.trim(), api_key: apiKey.trim() });
-      toast.success(r.enabled ? "Data source saved and enabled" : "Saved (requirements to enable are not yet met)");
+      toast.success(r.enabled ? "Saved and enabled data source" : "Saved (enable conditions not yet met)");
       setApiKey("");
       onChanged();
     } catch (e) {
@@ -148,30 +148,30 @@ function DataSourceCard({
       <CardContent className="space-y-3">
         {!status?.exists ? (
           <div className="flex items-center justify-between gap-4">
-            <p className="text-muted-foreground text-sm">
-              ScopeSentry data source has not been created yet. Creating it adds a placeholder MCP entry (empty URL/key, disabled).
-            </p>
-            <Button onClick={create} disabled={busy}>
-              Create Data Source
-            </Button>
+              <p className="text-muted-foreground text-sm">
+                ScopeSentry data source not yet created. After creation, a placeholder MCP (empty address/key, disabled) will be added.
+              </p>
+              <Button onClick={create} disabled={busy}>
+                Create data source
+              </Button>
           </div>
         ) : (
           <>
             {!status.configured && (
-              <p className="text-amber-600 text-sm dark:text-amber-500">
-                Data source created but not configured. Please enter the MCP URL and API Key to enable it.
-              </p>
+                <p className="text-amber-600 text-sm dark:text-amber-500">
+                  Data source created but not configured, fill in MCP address and API Key then enable.
+                </p>
             )}
             {status.configured && !status.enabled && (
-              <p className="text-amber-600 text-sm dark:text-amber-500">Data source configured but not enabled; saving will enable it automatically.</p>
+              <p className="text-amber-600 text-sm dark:text-amber-500">Data source configured but not enabled, will auto-enable after save.</p>
             )}
             <div className="grid gap-3 md:grid-cols-2">
               <div className="space-y-1.5">
-                <Label>MCP URL</Label>
+                <Label>MCP Address</Label>
                 <Input placeholder="http://<host>:8082/mcp" value={url} onChange={(e) => setUrl(e.target.value)} />
               </div>
               <div className="space-y-1.5">
-                <Label>API Key (X-API-Key, leave blank to keep existing)</Label>
+                <Label>API Key (X-API-Key, leave blank to keep original)</Label>
                 <Input
                   type="password"
                   placeholder="ssk_..."
@@ -182,10 +182,10 @@ function DataSourceCard({
             </div>
             <div className="flex items-center gap-2">
               <Button onClick={save} disabled={busy}>
-                Save & Enable
+                Save and enable
               </Button>
               {status.enabled && status.tools.length > 0 && (
-                <span className="text-muted-foreground text-xs">Discovered {status.tools.length} tool(s)</span>
+                <span className="text-muted-foreground text-xs">Found {status.tools.length} tools</span>
               )}
             </div>
           </>
@@ -196,10 +196,10 @@ function DataSourceCard({
 }
 
 function StatusBadge({ status, loading }: { status: SSStatus | null; loading: boolean }) {
-  if (loading || !status) return <Badge variant="secondary">Checking…</Badge>;
-  if (!status.exists) return <Badge variant="destructive">Not Created</Badge>;
-  if (!status.configured) return <Badge variant="outline">Unconfigured</Badge>;
-  if (!status.enabled) return <Badge variant="outline">Disabled</Badge>;
+  if (loading || !status) return <Badge variant="secondary">Detecting…</Badge>;
+  if (!status.exists) return <Badge variant="destructive">Not created</Badge>;
+  if (!status.configured) return <Badge variant="outline">Not configured</Badge>;
+  if (!status.enabled) return <Badge variant="outline">Not enabled</Badge>;
   if (status.reachable)
     return (
       <Badge className="bg-emerald-600 hover:bg-emerald-600">
@@ -213,7 +213,7 @@ function StatusBadge({ status, loading }: { status: SSStatus | null; loading: bo
   );
 }
 
-// ── Sync Workbench (Project / Task Dimension) ────────────────────────────────
+// ── 同步工作区（项目 / 任务维度）────────────────────────────────────────────────
 
 function SyncWorkbench() {
   const [dimension, setDimension] = React.useState<Dimension>("project");
@@ -279,7 +279,7 @@ function SyncWorkbench() {
       });
       setResult(r);
       const total = Object.values(r.synced ?? {}).reduce((a, b) => a + b, 0);
-      toast.success(`Sync completed; imported ${total} asset(s)`);
+      toast.success(`Sync complete, ${total} assets ingested`);
     } catch (e) {
       toast.error(`Sync failed: ${(e as Error).message}`);
     } finally {
@@ -337,10 +337,10 @@ function SyncWorkbench() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-base">Select Data to Sync</CardTitle>
+        <CardTitle className="text-base">Select data to sync</CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
-        {/* Dimension switch */}
+        {/* 维度切换 */}
         <Tabs
           value={dimension}
           onValueChange={(v) => {
@@ -349,14 +349,14 @@ function SyncWorkbench() {
           }}
         >
           <TabsList>
-            <TabsTrigger value="project">By Project</TabsTrigger>
-            <TabsTrigger value="task">By Task</TabsTrigger>
+            <TabsTrigger value="project">Project</TabsTrigger>
+            <TabsTrigger value="task">Task</TabsTrigger>
           </TabsList>
         </Tabs>
 
-        {/* Asset types + options */}
+        {/* 资产类型 + 选项 */}
         <div className="flex flex-wrap items-center gap-4">
-          <span className="font-medium text-sm">Sync Assets:</span>
+          <span className="font-medium text-sm">Sync assets:</span>
           {ASSET_TYPES.map((t) => (
             <label key={t.key} htmlFor={`at-${t.key}`} className="flex items-center gap-1.5 text-sm">
               <Checkbox
@@ -370,12 +370,12 @@ function SyncWorkbench() {
           {dimension === "project" && (
             <label htmlFor="create-company" className="flex items-center gap-1.5 text-sm">
               <Checkbox id="create-company" checked={createCompany} onCheckedChange={(c) => setCreateCompany(!!c)} />
-              Create company per project and populate asset scope
+              Create company and write into asset scope
             </label>
           )}
         </div>
 
-        {/* Search + actions */}
+        {/* 搜索 + 操作 */}
         <div className="flex items-center gap-2">
           <div className="relative max-w-xs flex-1">
             <SearchIcon className="absolute top-1/2 left-2 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -396,13 +396,13 @@ function SyncWorkbench() {
             <RefreshCwIcon className={loading ? "size-4 animate-spin" : "size-4"} />
           </Button>
           <div className="flex-1" />
-          <span className="text-muted-foreground text-xs">{selected.size} selected</span>
+          <span className="text-muted-foreground text-xs">Selected {selected.size}</span>
           <Button onClick={runSync} disabled={syncing || selected.size === 0}>
-            <DownloadIcon className={syncing ? "size-4 animate-pulse" : "size-4"} /> Sync Selected
+            <DownloadIcon className={syncing ? "size-4 animate-pulse" : "size-4"} /> Sync selected
           </Button>
         </div>
 
-        {/* List */}
+        {/* 列表 */}
         <div className="rounded-md border">
           <Table>
             <TableHeader>
@@ -410,7 +410,7 @@ function SyncWorkbench() {
                 <TableHead className="w-10">
                   <Checkbox checked={rows.length > 0 && selected.size === rows.length} onCheckedChange={toggleAll} />
                 </TableHead>
-                <TableHead>{dimension === "project" ? "Project Name" : "Task Name"}</TableHead>
+                <TableHead>{dimension === "project" ? "Project" : "Task"}</TableHead>
                 {dimension === "project" ? (
                   <>
                     <TableHead>Tag</TableHead>
@@ -428,7 +428,7 @@ function SyncWorkbench() {
           </Table>
         </div>
 
-        {/* Pagination */}
+        {/* 分页 */}
         <div className="flex items-center justify-end gap-2">
           <Button variant="outline" size="sm" disabled={page <= 1 || loading} onClick={() => setPage((p) => p - 1)}>
             Previous
@@ -444,7 +444,7 @@ function SyncWorkbench() {
           </Button>
         </div>
 
-        {/* Result */}
+        {/* 结果 */}
         {result && <SyncResult result={result} />}
       </CardContent>
     </Card>
@@ -464,7 +464,7 @@ function SyncResult({ result }: { result: Awaited<ReturnType<typeof api.ssSync>>
         ))}
       </div>
       {result.companies && result.companies.length > 0 && (
-        <p className="text-muted-foreground">Created/updated companies: {result.companies.join(", ")}</p>
+        <p className="text-muted-foreground">Companies created/updated: {result.companies.join(", ")}</p>
       )}
       {result.warnings && result.warnings.length > 0 && (
         <ul className="list-inside list-disc text-amber-600 dark:text-amber-500">
@@ -478,7 +478,7 @@ function SyncResult({ result }: { result: Awaited<ReturnType<typeof api.ssSync>>
           {result.errors.slice(0, 20).map((em) => (
             <li key={em}>{em}</li>
           ))}
-          {result.errors.length > 20 && <li>…{result.errors.length} errors total</li>}
+          {result.errors.length > 20 && <li>… Total {result.errors.length} errors</li>}
         </ul>
       )}
     </div>

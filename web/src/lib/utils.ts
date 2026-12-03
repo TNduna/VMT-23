@@ -5,18 +5,18 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
-// Helper for deciding whether to close a Sheet/Dialog on `onInteractOutside`.
+// Helper for Sheet/Dialog onInteractOutside close determination.
 //
-// Background: Radix popovers inside a drawer (Select dropdown, DropdownMenu, Popover, etc.)
-// portal outside the drawer. When clicking the backdrop/outside the drawer while a popover is open
-// to dismiss it, that single pointerdown is handled by both the Select and Sheet DismissableLayers;
-// Select closes first as a discrete event and React flushes synchronously, so by the time Sheet's
-// handler runs, the popover's data-state has already flipped to `closed` — checking whether a popover
-// is open "right now" is inherently unreliable (verified empirically).
+// Background: Radix overlays (Select dropdown, DropdownMenu, Popover, etc.) inside the drawer portal
+// to outside the drawer. Clicking the overlay/drawer outside when an overlay is open wants to close it;
+// this pointerdown will be handled by both Select and Sheet DismissableLayer at the same time; Select
+// closes first and is a discrete event, React sync flushes, so by the time Sheet's handler runs, the
+// overlay's data-state has already flipped to closed -- detecting whether the overlay is open "at the
+// moment" is inherently unreliable (verified by testing).
 //
-// Solution: Radix attaches its pointerdown listener in the bubble phase; we record whether any
-// popover is open during the capture phase (before Radix runs), and `onInteractOutside` reads that
-// recorded value to decide whether to allow closing.
+// Correct approach: Radix's pointerdown listener is in the bubble phase; we capture in the capture
+// phase (earlier than it) and first record "whether an overlay is open right now", then
+// onInteractOutside reads this recorded value to decide whether to allow closing.
 function isRadixOverlayOpenNow(): boolean {
   if (typeof document === "undefined") return false;
   return !!document.querySelector(
@@ -37,43 +37,55 @@ if (typeof document !== "undefined") {
     () => {
       overlayOpenAtLastPointerDown = isRadixOverlayOpenNow();
     },
-    true, // capture: record before Radix's bubble-phase pointerdown handler runs
+    true, // capture: record before Radix bubble phase pointerdown handler
   );
 }
 
-// radixOverlayWasOpenAtPointerDown returns whether a Radix popover was open when the most recent
-// pointerdown occurred. Drawers/dialogs use this so clicking the backdrop while a popover is open
-// only dismisses the popover without closing the drawer/dialog itself.
+// radixOverlayWasOpenAtPointerDown returns "whether there was a Radix overlay open at the most recent
+// pointerdown". The drawer/dialog uses this: when an overlay is open, clicking overlay -> only close
+// the overlay, not itself.
 export function radixOverlayWasOpenAtPointerDown(): boolean {
   return overlayOpenAtLastPointerDown;
 }
 
-// copyText writes text to the clipboard and returns whether it succeeded.
+// copyText writes text to clipboard, returns whether successful.
 // Background: navigator.clipboard is only available in secure contexts (HTTPS / localhost);
-// when accessed over IP + HTTP it is undefined, so we fall back to execCommand("copy").
+// when accessed via IP + HTTP it is undefined, falling back to execCommand("copy") at that point.
 export async function copyText(text: string): Promise<boolean> {
   if (navigator.clipboard && window.isSecureContext) {
     try {
       await navigator.clipboard.writeText(text);
       return true;
     } catch {
-      // Fall through to fallback
+      // Continue with fallback approach
     }
   }
+  const active = document.activeElement;
+  const selection = window.getSelection();
+  const ranges = selection ? Array.from({ length: selection.rangeCount }, (_, i) => selection.getRangeAt(i)) : [];
+  const textarea = document.createElement("textarea");
   try {
-    const textarea = document.createElement("textarea");
     textarea.value = text;
+    textarea.setAttribute("aria-label", "Copy content");
     textarea.style.position = "fixed";
-    textarea.style.left = "-9999px";
-    textarea.style.top = "0";
-    document.body.appendChild(textarea);
-    textarea.focus();
+    textarea.style.opacity = "0";
+    textarea.style.pointerEvents = "none";
+    // Stay inside the active modal so its focus trap does not steal the selection.
+    const dialogs = document.querySelectorAll('[role="dialog"][data-state="open"]');
+    const container = active?.closest('[role="dialog"]') ?? dialogs.item(dialogs.length - 1) ?? document.body;
+    container.appendChild(textarea);
+    textarea.focus({ preventScroll: true });
     textarea.select();
-    const ok = document.execCommand("copy");
-    document.body.removeChild(textarea);
-    return ok;
+    return document.execCommand("copy");
   } catch {
     return false;
+  } finally {
+    textarea.remove();
+    if (active instanceof HTMLElement && active.isConnected) active.focus({ preventScroll: true });
+    if (selection && ranges.length) {
+      selection.removeAllRanges();
+      for (const range of ranges) selection.addRange(range);
+    }
   }
 }
 

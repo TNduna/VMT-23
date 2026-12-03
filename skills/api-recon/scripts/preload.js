@@ -1,11 +1,11 @@
 /**
- * api-recon coverage mode preload script — Reference template
+ * api-recon coverage mode preload script — reference template
  *
- * ⚠ Not a universal final product: Customize for the target site before injection.
- * Common adjustments: loginPathRe, stubs, neutralize.fields/success, apiPattern, mockTier, forward
+ * ⚠ Not a general-purpose artifact; must be adjusted for the target site before injection.
+ * Common changes: loginPathRe, stubs, neutralize.fields/success, apiPattern, mockTier, forward
  *
- * Inject at document-start (CDP addScriptToEvaluateOnNewDocument or userscript)
- * CONFIG fields should align with recon/config.json
+ * document-start injection (CDP addScriptToEvaluateOnNewDocument or userscript)
+ * CONFIG fields should stay consistent with recon/config.json
  */
 (function () {
   'use strict';
@@ -22,15 +22,15 @@
     stubs: [],
     apiPattern: /\/(api|apis|v\d+|dev|internal|graphql)\//i,
     apiFallbackRe: /^\/(api|apis|v\d+|dev|internal)\//i,
-    // API discovery enhancements: fetch/XHR hooks, request header and response capture
-    recordDetail: true,           // Detailed capture of method/url/headers/body/responses
+    // API discovery enhancement: fetch/XHR hook, request headers and response recording
+    recordDetail: true,           // detailed recording of method/url/headers/body/response
     respMax: 600,
-    extractUrlsFromResponse: true, // Extract nested URLs from JSON responses
-    neutralizeVueRouter: true,    // Neutralize Vue beforeEach/push login redirection
+    extractUrlsFromResponse: true, // extract nested URLs from JSON response
+    neutralizeVueRouter: true,    // neutralize Vue beforeEach/push login redirect
     observe: {
-      storageReads: false,        // Observe localStorage.getItem (helps identify session keys)
-      cookieReads: false,         // Observe document.cookie reads
-      xhrHeaders: true,           // Capture XHR setRequestHeader
+      storageReads: false,        // observe localStorage.getItem (assist confirming session key names)
+      cookieReads: false,         // observe document.cookie reads
+      xhrHeaders: true,           // record XHR setRequestHeader
     },
   };
 
@@ -79,7 +79,7 @@
     return url && CONFIG.loginPathRe.test(String(url));
   }
 
-  // --- Navigation Neutralization ---
+  // --- redirect neutralization ---
   (function neutralizeNativeNavigation() {
     const rawAssign = Location.prototype.assign;
     const rawReplace = Location.prototype.replace;
@@ -119,7 +119,7 @@
     window.close = function () {};
   })();
 
-  // --- Vue Router Login Navigation Neutralization ---
+  // --- Vue Router login redirect neutralization ---
   function neutralizeVueRouter() {
     if (!CONFIG.neutralizeVueRouter) return;
     try {
@@ -149,7 +149,7 @@
 
   function runPostLoadHooks() {
     neutralizeVueRouter();
-    // Application-level navigation helpers (goPage / navigateTo, etc.)
+    // business-layer navigation functions (goPage / navigateTo, etc.)
     ['goPage', 'navigateTo', 'jumpTo', 'redirectTo'].forEach(function (name) {
       if (typeof window[name] !== 'function' || window[name].__apiReconWrapped) return;
       const raw = window[name];
@@ -165,7 +165,7 @@
   document.addEventListener('DOMContentLoaded', runPostLoadHooks);
   window.addEventListener('load', runPostLoadHooks);
 
-  // --- Observation Hooks: Help discover session keys and request headers (optional, storage/cookie disabled by default) ---
+  // --- Observe Hook: assist discovering session key names and request headers (optional, storage/cookie off by default) ---
   if (CONFIG.observe && CONFIG.observe.storageReads) {
     const rawGet = Storage.prototype.getItem;
     Storage.prototype.getItem = function (key) {
@@ -188,8 +188,8 @@
     }
   }
 
-  // --- Mock Helpers ---
-  const NEGATIVE_RE = /unauthorized|not\s*login|forbidden|expired|invalid/i;
+  // --- Mock assist ---
+  const NEGATIVE_RE = /未登录|未授权|授权|not\s*login|unauthorized|forbidden/i;
   const tier = CONFIG.mockTier || 'L1+L2';
 
   function patchJsonBody(text) {

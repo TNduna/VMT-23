@@ -104,7 +104,7 @@ func TestSideActualChatCheckpointToolResultAndTranscriptIsolation(t *testing.T) 
 			p.calls = 0
 			p.path = filepath.Join(dir, "nonexistent")
 			answer, err := (sidequestion.SideQuestionService{Provider: bound}).Answer(t.Context(), req, streaming, nil)
-			if err != nil || !answer.ToolUse || p.calls != 1 || (!strings.Contains(strings.ToLower(answer.Text), "tool") && !strings.Contains(answer.Text, "\u4e0d\u80fd\u6267\u884c\u5de5\u5177")) {
+			if err != nil || !answer.ToolUse || p.calls != 1 || !strings.Contains(answer.Text, "cannot execute tool") {
 				t.Fatalf("tool denial %+v %v", answer, err)
 			}
 			after, err := os.ReadFile(store.MainPath("conv-987654"))
@@ -120,3 +120,4 @@ func TestSideActualChatCheckpointToolResultAndTranscriptIsolation(t *testing.T) 
 		})
 	}
 }
+

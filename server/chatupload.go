@@ -26,10 +26,9 @@ type chatAttachment struct {
 	Name string `json:"name"`
 	Path string `json:"path"`
 	Size int64  `json:"size"`
-	// Abs is the absolute path on disk (m.dir is already absolute). When staging
-	// before task creation (scope=staging), the frontend uses it to write the prompt
-	// into the description; task/session use composeAgentMessage on the backend to
-	// join paths and do not rely on this field.
+	// Abs is the on-disk absolute path (m.dir is already absolute). During pre-task
+	// staging (scope=staging), frontend uses it to write the path into the task description;
+	// task/session use composeAgentMessage to build paths server-side, not relying on this field.
 	Abs string `json:"abs,omitempty"`
 }
 
@@ -43,8 +42,8 @@ type chatAttachment struct {
 //
 //	scope=task    → <workDir>/tasks/<id>/uploads/
 //	scope=session → <workDir>/sessions/<id>/uploads/
-//	scope=staging → <workDir>/drafts/<id>/uploads/   (staged before task creation: task has no ID yet,
-//	                files land here first, and the frontend writes the returned abs path into the task description)
+//	scope=staging → <workDir>/drafts/<id>/uploads/   (pre-task staging: task has no ID yet,
+//	                files land here first; frontend writes returned abs path into task description)
 func (s *Server) chatUpload(w http.ResponseWriter, r *http.Request) {
 	var sub string
 	taskScoped := false
@@ -57,12 +56,12 @@ func (s *Server) chatUpload(w http.ResponseWriter, r *http.Request) {
 	case "staging":
 		sub = "drafts"
 	default:
-		writeErr(w, 400, "scope must be task / session / staging")
+		writeErr(w, 400, "scope must be task, session, or staging")
 		return
 	}
 	id := r.URL.Query().Get("id")
 	if !safeChatID.MatchString(id) {
-		writeErr(w, 400, "invalid id")
+		writeErr(w, 400, "Invalid ID")
 		return
 	}
 	if taskScoped {
@@ -71,7 +70,7 @@ func (s *Server) chatUpload(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if !s.engine.beginTaskOperation(id) {
-			writeErr(w, http.StatusConflict, "Task is being deleted, cannot upload attachments")
+			writeErr(w, http.StatusConflict, "Task is being deleted; attachments cannot be uploaded")
 			return
 		}
 		defer s.engine.decInflight(id)
@@ -83,12 +82,12 @@ func (s *Server) chatUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxChatUpload)
 	if err := r.ParseMultipartForm(32 << 20); err != nil {
-		writeErr(w, 400, "Failed to parse upload or size limit exceeded: "+err.Error())
+		writeErr(w, 400, "Failed to process upload or file exceeds the size limit: "+err.Error())
 		return
 	}
 	files := r.MultipartForm.File["file"]
 	if len(files) == 0 {
-		writeErr(w, 400, "Missing uploaded file (form field 'file')")
+		writeErr(w, 400, "Missing upload file (form field: file)")
 		return
 	}
 	out := make([]chatAttachment, 0, len(files))
@@ -135,7 +134,7 @@ func composeAgentMessage(msg string, atts []chatAttachment, baseDir string) stri
 	}
 	var b strings.Builder
 	b.WriteString(msg)
-	b.WriteString("\n\n[User Uploaded Attachments] (absolute paths, use Read/Bash to inspect when needed):")
+	b.WriteString("\n\n[User-uploaded attachments] (absolute paths; use Read/Bash to inspect them if needed):")
 	for _, a := range atts {
 		fmt.Fprintf(&b, "\n- %s (%s)", filepath.Join(baseDir, a.Path), humanBytes(a.Size))
 	}
@@ -164,3 +163,4 @@ func humanBytes(n int64) string {
 		return fmt.Sprintf("%d B", n)
 	}
 }
+

@@ -12,28 +12,28 @@ import (
 	"time"
 )
 
-// webhookChannel is the generic Webhook adapter: users configure a custom URL, HTTP method, headers, and JSON body template.
-// Having this adapter avoids writing dedicated implementations for Slack / Mattermost / Discord / custom internal systems—
-// all of those platforms can be covered by a configurable template.
+// webhookChannel is the generic Webhook adapter: users configure URL, method, headers, and a JSON template.
+// Its existence means this feature does not need a separate implementation for Slack / Mattermost / Discord / custom systems—
+// those platforms can all be covered by a configurable template.
 type webhookChannel struct{}
 
 func (webhookChannel) Kind() string { return KindWebhook }
 
-// Generic Webhooks have no universal rate limit; returning 0 means unlimited by default, leaving rate limiting up to the operator.
+// Generic webhooks have no official limit; returning 0 means no default rate limit and users can set one per target capability.
 func (webhookChannel) DefaultRatePerMin() int { return 0 }
 
-// Mask both url and headers: destination URLs often carry tokens, and custom headers typically hold authentication credentials;
-// both appear in API responses and must be masked.
-// The trade-off is that editing a single header requires re-entering the entire headers map (a masked value means "keep original")—
-// this is deliberate: re-entering headers is far preferable to echoing credentials back to the browser.
+// Mask url and headers: the target URL often contains a token and custom headers usually carry auth credentials,
+// and both appear in API responses, so both must be masked.
+// The tradeoff is that editing one header requires re-entering the whole header set (masked values are treated as "keep original")—
+// this is deliberate: better to fill once more than to echo credentials to the browser.
 func (webhookChannel) SecretKeys() []string { return []string{"url", "headers"} }
 
-// The destination is url. Changing url requires re-specifying headers—otherwise the original Authorization header
-// would be sent as-is to the new URL, which is the primary mask-bypass exfiltration vector.
+// The destination is url. Changing url requires re-confirming headers — otherwise the original Authorization header
+// would be sent to the new address unchanged, which is the main path for bypassing masking.
 func (webhookChannel) DestinationKeys() []string { return []string{"url"} }
 
-// webhookDefaultTemplate is the fallback request body when no custom template is provided: a straightforward JSON structure
-// that covers the vast majority of custom receivers expecting a JSON payload.
+// webhookDefaultTemplate is the fallback request body when no template is provided: a straightforward JSON structure
+// covering most custom receivers that "store a received JSON payload".
 const webhookDefaultTemplate = `{
   "title": {{json .Title}},
   "batch": {{.Batch}},
@@ -61,7 +61,7 @@ type webhookTemplateData struct {
 	Count   int
 	Items   []webhookItem
 	HomeURL string
-	// SentAt is the delivery timestamp (RFC3339) for receiver logging.
+	// SentAt is the delivery time (RFC3339) for the receiver to record.
 	SentAt string
 }
 
@@ -76,7 +76,7 @@ type webhookItem struct {
 	DetailURL     string
 	FromStatus    string
 	ToStatus      string
-	// StatusLabel is the human-readable status transition, e.g. "Pending → Fixed"; empty when not a status-change event.
+	// StatusLabel is a readable status-change description, e.g. "Pending → Fixed"; empty when not a status change.
 	StatusLabel string
 }
 
@@ -93,7 +93,7 @@ func (webhookChannel) Validate(cfg map[string]any) error {
 	}
 	if tpl := cfgString(cfg, "body_template"); tpl != "" {
 		if _, err := parseWebhookTemplate(tpl); err != nil {
-			return fmt.Errorf("body template syntax error: %w", err)
+			return fmt.Errorf("request body template syntax error: %w", err)
 		}
 	}
 	return nil
@@ -108,25 +108,25 @@ func (c webhookChannel) Send(ctx context.Context, cfg map[string]any, m Message)
 		method = http.MethodPost
 	}
 
-	// GET requests do not carry a body: stuffing content into query parameters is beyond template scope and violates GET semantics,
-	// so GET is only suitable for simple trigger-on-hit webhook receivers.
+	// GET has no request body: putting content into the query is beyond template capability and not GET semantics,
+	// so GET is only suitable for receivers that act as "trigger on hit" hooks.
 	var payload any
 	if method != http.MethodGet {
 		body, err := renderWebhookBody(cfgString(cfg, "body_template"), m)
 		if err != nil {
 			return 0, Permanent(err)
 		}
-		// The template renders a JSON string; wrap it in json.RawMessage so it is sent verbatim
-		// without double-encoding the user's JSON structure as a quoted string.
+		// The template renders a JSON string; convert to json.RawMessage to send it as-is,
+		// avoiding double-encoding the user-crafted structure into a JSON string.
 		if !json.Valid([]byte(body)) {
-			return 0, Permanent(errors.New("rendered body template is not valid JSON"))
+			return 0, Permanent(errors.New("rendered request body template is not valid JSON"))
 		}
 		payload = json.RawMessage(body)
 	}
 
 	headers := cfgMap(cfg, "headers")
 	if ct := cfgString(cfg, "content_type"); ct != "" {
-		// Allow overriding Content-Type, applied after headers so explicit configuration takes precedence.
+		// Allow override, but apply after headers so explicit configuration takes precedence.
 		if headers == nil {
 			headers = map[string]string{}
 		}
@@ -135,8 +135,8 @@ func (c webhookChannel) Send(ctx context.Context, cfg map[string]any, m Message)
 	if _, err := doJSON(ctx, method, cfgString(cfg, "url"), headers, payload); err != nil {
 		return 0, err
 	}
-	// Generic Webhooks do not truncate the body (the receiver is the user's own service, and size is governed by body_template),
-	// so the entire batch counts as delivered.
+	// Generic webhooks do not truncate the body (the receiver is the user's own service and size is determined by body_template),
+	// so the whole batch is counted as delivered.
 	return len(m.Items), nil
 }
 
@@ -147,30 +147,30 @@ func renderWebhookBody(tpl string, m Message) (string, error) {
 	}
 	t, err := parseWebhookTemplate(tpl)
 	if err != nil {
-		return "", fmt.Errorf("body template syntax error: %w", err)
+		return "", fmt.Errorf("request body template syntax error: %w", err)
 	}
 	var buf bytes.Buffer
 	if err := t.Execute(&buf, newWebhookTemplateData(m)); err != nil {
-		return "", fmt.Errorf("failed to render body template: %w", err)
+		return "", fmt.Errorf("failed to render request body template: %w", err)
 	}
 	return buf.String(), nil
 }
 
-// parseWebhookTemplate parses a template string.
+// parseWebhookTemplate parses the template.
 //
-// missingkey=zero makes missing map keys render as zero values rather than erroring out—though our context is a struct,
-// this keeps `range .Items` safe when empty.
+// missingkey=zero renders missing map keys as zero values instead of erroring—but the context here is a struct,
+// so its main effect is allowing range over an empty .Items without error. The real case to guard is .Items being nil.
 func parseWebhookTemplate(tpl string) (*template.Template, error) {
 	return template.New("body").Funcs(webhookTemplateFuncs).Option("missingkey=zero").Parse(tpl)
 }
 
-// webhookTemplateFuncs are the helper functions exposed to templates.
+// webhookTemplateFuncs are helper functions exposed to templates.
 var webhookTemplateFuncs = template.FuncMap{
-	// json serializes any value into JSON.
+	// json serializes any value to JSON.
 	//
-	// This function is essential, not just a convenience: without it, users could only write `"{{.Title}}"` via raw interpolation,
-	// and any quote or newline in a vulnerability title would produce invalid JSON—causing the receiver to reject the request
-	// with a generic "JSON parse error" that gives no clue a quote in the title was to blame.
+	// This function is essential, not a convenience: without it users can only interpolate {{.Title}} directly,
+	// and if a finding title contains quotes or newlines the whole request body becomes invalid JSON—the receiver
+	// rejects it with a "JSON parse error" that gives no hint that a quote in the title was the cause.
 	"json": func(v any) (string, error) {
 		raw, err := json.Marshal(v)
 		if err != nil {
@@ -178,7 +178,7 @@ var webhookTemplateFuncs = template.FuncMap{
 		}
 		return string(raw), nil
 	},
-	// jsons is used to embed a JSON fragment inside another JSON string value (applying an extra layer of string escaping).
+	// jsons embeds a JSON fragment inside another JSON string value (adds one layer of string escaping).
 	"jsons": func(v any) (string, error) {
 		raw, err := json.Marshal(v)
 		if err != nil {
@@ -188,7 +188,7 @@ var webhookTemplateFuncs = template.FuncMap{
 		if err != nil {
 			return "", err
 		}
-		// Strip outer quotes: the template author decides whether to wrap it in quotes.
+		// Strip outer quotes: the caller decides whether to add them.
 		return string(quoted[1 : len(quoted)-1]), nil
 	},
 }

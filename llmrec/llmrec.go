@@ -66,9 +66,9 @@ type Recorder struct {
 	pg    *db.DB
 	model string // model name (from config, not in CompletionRequest)
 	prof  string // LLM profile name (from llm_profiles)
-	// thinkingType / reasoningEffort are config-level thinking parameters (thinking toggle / reasoning effort).
-	// They are injected into the actual HTTP body from the provider config inside norma's buildBody()
-	// and do not appear on CompletionRequest, so Recorder carries a copy here to serialize into the recording.
+	// thinkingType / reasoningEffort are configuration-level thinking parameters (thinking toggle / reasoning effort). They are
+	// injected into the actual HTTP body from the provider config in norma's buildBody() and do not appear on
+	// CompletionRequest, so the Recorder must carry a separate copy here and write it into the recording during serialization.
 	thinkingType    string
 	reasoningEffort string
 	enabled         func() bool // reports whether recording is currently on; nil = always record
@@ -358,10 +358,9 @@ func (r *Recorder) serializeRequest(req llm.CompletionRequest) string {
 		"messages":   req.Messages,
 		"max_tokens": req.MaxTokens,
 	}
-	// Record the thinking parameters actually sent in this call. type uses the "effective value":
-	// per-request override req.Thinking takes precedence over config-level thinkingType (consistent
-	// with norma buildBody's logic, e.g., compaction summaries force "disabled"); effort has no
-	// per-request override and uses the config value directly. Omit the thinking field when both are empty.
+	// Record the thinking parameters actually sent for this call. type uses the "effective value": the per-request override req.Thinking
+	// takes precedence over the configuration-level thinkingType (consistent with norma buildBody's logic; for example, compaction summaries
+	// force it to disabled). effort has no per-request override and is taken directly from the config. If both are empty, the thinking field is omitted.
 	effType := r.thinkingType
 	if req.Thinking != "" {
 		effType = req.Thinking
@@ -387,3 +386,4 @@ func (r *Recorder) serializeRequest(req llm.CompletionRequest) string {
 	b, _ := json.Marshal(m)
 	return string(b)
 }
+

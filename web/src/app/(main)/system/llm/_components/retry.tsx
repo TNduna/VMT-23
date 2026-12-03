@@ -1,14 +1,13 @@
 "use client";
 
-// Shared components for LLM retry configuration: "attempts + interval" for each of the five retry layers.
+// Shared components for LLM retry config: each of the five retry layers has its own "count + interval".
 //
-// Five layers from innermost to outermost: Connect (SDK) → Empty Response (SDK) → Same-Provider Safe Window → Pool Circuit Breaker → Intent Re-run.
-// The first three layers follow the endpoint, so each model profile can override the global defaults;
-// the outer two layers are process-wide and only have a single global configuration.
+// Five layers from inner to outer: connect (SDK) → empty response (SDK) → same provider safety window → polling circuit breaker → intent rerun.
+// The first three layers follow the endpoint, so each model config can override global defaults; the last two are process-level, global single copy.
 //
-// All inputs follow the same "leave empty = unconfigured" semantics, matching backend db.RetryRule:
-//   Attempts: empty/0 = use built-in default | -1 = disable this retry layer | >0 = use this count
-//   Interval: empty/0 = use this layer's default exponential backoff | >0 = use this fixed millisecond interval
+// All inputs follow the same "blank = unconfigured" semantics, consistent with backend db.RetryRule:
+//   attempts  blank/0 = built-in default | -1 = turn off this retry layer | >0 = use this count
+//   interval  blank/0 = this layer's original exponential backoff | >0 = use this fixed ms interval instead
 
 import * as React from "react";
 
@@ -35,89 +34,89 @@ const ZERO_POLICY: LLMRetryPolicy = {
 
 type LayerMeta = {
   title: string;
-  /** Where this retry layer occurs and what executes it */
+  /** where this retry layer occurs, executed by whom */
   where: string;
-  /** What errors reach this layer — specific down to status codes so users don't have to guess */
+  /** what errors fall into this layer—specific to status codes, don't make people guess */
   trigger: string;
-  /** Similar-looking errors that do NOT reach this layer, preventing confusion when tweaking knobs */
+  /** errors that look similar but DON'T fall into this layer—so people don't fill it and expect it to work */
   skips?: string;
   desc: string;
   attemptsLabel: string;
-  /** Default attempts when left empty, used as placeholder */
+  /** default value when attempts is blank, used for placeholder */
   defAttempts: number;
-  /** Default interval strategy when left empty, used as placeholder */
+  /** default interval strategy when interval is blank, used for placeholder */
   defInterval: string;
-  /** Meaning of setting attempts to -1 */
+  /** meaning of attempts = -1 */
   offHint: string;
 };
 
 export const RETRY_LAYERS = {
   connect: {
-    title: "Connection Retry",
-    where: "SDK · Before HTTP 200",
+    title: "Connect retry",
+    where: "SDK · before getting 200",
     trigger:
-      "Connection failure or before receiving HTTP 200: network-level errors (connection reset, read/write timeout, DNS failure) and HTTP 408, 429, 500, 502, 503, 504.",
-    skips: "Other status codes (400 / 401 / 403 / 404 / 413 / 422, etc.) are deterministic rejections that would fail again on retry and are thrown immediately.",
-    desc: "Resends the exact same request. Once the stream starts (HTTP 200 received), mid-stream disconnects are handled by outer layers.",
-    attemptsLabel: "Max retries",
+      "Cannot connect or haven't received 200 yet: connection reset / read/write timeout / DNS failure etc. network layer errors, as well as HTTP 408, 429, 500, 502, 503, 504.",
+    skips: "Other status codes (400 / 401 / 403 / 404 / 413 / 422 etc.) are deterministic rejections, retrying would also fail, directly throw.",
+    desc: "Resend the same request as-is. Once the stream has started (already received 200), a mid-stream disconnect is not handled by this layer.",
+    attemptsLabel: "Retry count",
     defAttempts: 3,
     defInterval: "0.5s→1s→2s exponential (capped at 8s)",
-    offHint: "-1 = no retries, fail immediately",
+    offHint: "-1 = no retries at all, fail immediately on error",
   },
   empty: {
-    title: "Empty Response Retry",
-    where: "SDK · OpenAI format only",
+    title: "Empty response retry",
+    where: "SDK · openai format only",
     trigger:
-      "HTTP 200 with finish_reason 'stop', but the response contains zero content blocks — caused by gateway empty frames, dropped reasoning chunks, or sampling hiccups.",
-    skips: "Responses empty due to max_tokens truncation are not retried here (increase max tokens instead; retrying would just hit the limit again).",
-    desc: "Resends the entire prompt, which can be expensive on long contexts — keep the count low.",
-    attemptsLabel: "Max retries",
+      "HTTP 200, finish_reason is normal stop, but the whole response has no content block at all—gateway empty frames, think field dropped frames, sampling hiccups all look like this.",
+    skips: "No content due to max_tokens truncation doesn't count (that needs raising the output limit, retrying would just hit it again).",
+    desc: "Resend the whole prompt, so it's more expensive on long contexts, don't set the count too high.",
+    attemptsLabel: "Retry count",
     defAttempts: 2,
     defInterval: "0.5s→1s→2s exponential (capped at 8s)",
-    offHint: "-1 = return empty response as-is",
+    offHint: "-1 = empty response passed through as-is",
   },
   stream: {
-    title: "Same-Provider Safe Window Retry",
-    where: "Host · Before any output is delivered",
+    title: "Same provider safety window retry",
+    where: "This project · before output delivered",
     trigger:
-      "Failures after the stream is established (HTTP 200 received): mid-stream disconnect, provider overloaded, or in-stream 429 / 5xx error events — while zero tokens have been emitted to the caller.",
+      "After the stream is established (received 200) things go wrong: connection drops mid-stream, provider overloaded, 429 / 5xx error events within the stream—and not a single token has been handed to the caller yet.",
     skips:
-      "Quota exhaustion (402 / insufficient_quota, handled by pool failover), context too long (413 / context length, handled by compaction), and deterministic 400 / 401 / 403 / 404 / 422 rejections are not retried.",
-    desc: "Replays the same request on the same profile. Because no output has been delivered yet, replaying will not duplicate model output or tool executions.",
-    attemptsLabel: "Max retries",
+      "Quota exhausted (402 / insufficient_quota, handled by polling for alternate config), context too long (413 / context length, handled by compression), 400 / 401 / 403 / 404 / 422 deterministic rejections, none retried.",
+    desc: "Replay the same request on the same config. Since no output has been delivered yet, replaying won't duplicate model output or tool execution.",
+    attemptsLabel: "Retry count",
     defAttempts: 2,
     defInterval: "0.5s→1s exponential (capped at 4s)",
-    offHint: "-1 = escalate mid-stream disconnects directly to Intent Re-run",
+    offHint: "-1 = stream break passed to outer intent rerun",
   },
   breaker: {
-    title: "Pool Circuit Breaker",
-    where: "Host · Process-wide, global",
+    title: "Polling circuit breaker",
+    where: "This project · process-level, global single copy",
     trigger:
-      "Trips when consecutive transient failures (429, 5xx, network errors) reach the threshold; deterministic failures like insufficient quota (402), invalid key (401 / 403), or missing model (404) trip on the first occurrence regardless of threshold.",
-    skips: "Resets to zero on a single success, so occasional hiccups won't accumulate into a trip.",
-    desc: "Enters cooldown after tripping; the pool skips this profile during cooldown. State is persisted to the DB across restarts.",
-    attemptsLabel: "Consecutive failures to trip",
+      "Circuit breaker trips when transient failures (429, 5xx, network errors) accumulate to threshold; deterministic failures like insufficient balance (402), invalid key (401 / 403), model not found (404) trip immediately without checking threshold.",
+    skips: "One success clears to zero, so occasionally flaky configs won't gradually accumulate to trip the breaker.",
+    desc: "After tripping, enters cooldown; during cooldown polling skips this config. State is persisted, survives restart.",
+    attemptsLabel: "Consecutive failures to trip breaker",
     defAttempts: 3,
-    defInterval: "1min→5min→30min stepped cooldown",
-    offHint: "-1 = never trip on transient failures (deterministic failures still trip)",
+    defInterval: "1min→5min→30min gradient",
+    offHint: "-1 = transient failures never trip breaker (deterministic failures still trip)",
   },
   intent: {
-    title: "Intent Re-run",
-    where: "Host · Process-wide, global",
+    title: "Intent rerun",
+    where: "This project · process-level, global single copy",
     trigger:
-      "When inner layers fail to recover: the worker terminates with model_error — either inner retries were exhausted, or the stream disconnected after output had already started (where replay is unsafe and the whole intent must restart).",
-    skips: "Quota exhaustion is already handled by pool failover and is not re-run here; yields immediately without waiting for backoff if the task is paused, stopped, or finalizing.",
-    desc: "Re-runs the entire intent from scratch. As the outermost layer, each re-run multiplies the retry counts of all inner layers.",
-    attemptsLabel: "Max re-runs",
+      "None of the previous layers handled it: worker ends with model_error—inner retries all exhausted, or stream broke after already delivering output (replaying is unsafe then, must restart from scratch).",
+    skips: "Quota exhaustion already handled by polling alternate config, not rerun here; tasks paused / terminated / entering wrapup yield immediately, not occupying backoff time.",
+    desc: "Run the whole intent from the top again. It's the outermost layer; one rerun means the inner layers' counts all multiply again.",
+    attemptsLabel: "Rerun count",
     defAttempts: 2,
     defInterval: "Fixed 3s",
-    offHint: "-1 = do not re-run, mark intent as blocked",
+    offHint: "-1 = no rerun, the intent is directly judged as blocked",
   },
 } satisfies Record<string, LayerMeta>;
 
 type LayerKey = keyof typeof RETRY_LAYERS;
 
-/** Human-readable milliseconds, echoed next to the input so users don't have to count zeros. */
+/** Human-readable ms, only used for echo next to input fields so people don't count zeros. */
 function humanMs(ms: number) {
   if (!Number.isFinite(ms) || ms <= 0) return "";
   if (ms < 1000) return `${ms}ms`;
@@ -125,7 +124,7 @@ function humanMs(ms: number) {
   return `${Number((ms / 60_000).toFixed(2))}min`;
 }
 
-/** Controlled numeric input: empty string ↔ 0, keeping intermediate states ("-", "1e") local without disturbing the parent. */
+/** Controlled number input: empty string ↔ 0, intermediate states ("-", "1e") left as-is locally, not disturbing parent. */
 function NumField({
   id,
   value,
@@ -140,8 +139,8 @@ function NumField({
   min: number;
 }) {
   const [text, setText] = React.useState(value === 0 ? "" : String(value));
-  // Sync when the parent swaps in a new set of values (loaded policy or switched profile);
-  // typing locally won't trigger this because `value` already matches the parsed local text.
+  // Parent replaced the entire value set (loaded policy, switched config) — keep in sync; local typing won't
+  // reach here because then value already equals the parsed result of local text.
   React.useEffect(() => {
     const incoming = value === 0 ? "" : String(value);
     setText((cur) => (Number(cur || 0) === value ? cur : incoming));
@@ -163,7 +162,7 @@ function NumField({
   );
 }
 
-/** Two knobs for a single retry layer. idPrefix preserves unique label htmlFor attributes when rendered multiple times on a page. */
+/** Two knobs for one retry layer. idPrefix preserves label htmlFor when appearing multiple times on one page. */
 export function RetryRuleFields({
   layer,
   idPrefix,
@@ -175,7 +174,7 @@ export function RetryRuleFields({
   idPrefix: string;
   value: LLMRetryRule;
   onChange: (r: LLMRetryRule) => void;
-  /** true = compact mode inside the profile drawer: omits extended descriptions and keeps only the trigger summary */
+  /** true = compact version in config drawer: skips expanded explanations, only leaves "what errors fall into this layer" */
   compact?: boolean;
 }) {
   const meta = RETRY_LAYERS[layer];
@@ -187,13 +186,13 @@ export function RetryRuleFields({
           <Label className="text-sm">{meta.title}</Label>
           <span className="text-muted-foreground text-xs">{meta.where}</span>
         </div>
-        {/* Which errors reach this layer, down to status codes — if tweaking a knob seems to have no effect, the error likely doesn't land in this layer. */}
+        {/* Which errors fall into this layer, specific to status codes—filled knobs but no effect? Probably the error never lands in this layer. */}
         <p className="text-muted-foreground text-xs">
-          <span className="font-medium text-foreground">Triggers on</span>: {meta.trigger}
+          <span className="font-medium text-foreground">Triggered by</span>: {meta.trigger}
         </p>
         {!compact && meta.skips && (
           <p className="text-muted-foreground text-xs">
-            <span className="font-medium text-foreground">Skipped on</span>: {meta.skips}
+            <span className="font-medium text-foreground">Not handled here</span>: {meta.skips}
           </p>
         )}
         {!compact && <p className="text-muted-foreground text-xs">{meta.desc}</p>}
@@ -213,7 +212,7 @@ export function RetryRuleFields({
         </div>
         <div className="flex items-center gap-2">
           <Label htmlFor={`${idPrefix}-${layer}-ms`} className="text-muted-foreground text-xs">
-            Interval (ms)
+            Interval ms
           </Label>
           <NumField
             id={`${idPrefix}-${layer}-ms`}
@@ -225,12 +224,12 @@ export function RetryRuleFields({
           <span className="text-muted-foreground text-xs">{human ? `Fixed ${human}` : meta.defInterval}</span>
         </div>
       </div>
-      {!compact && <p className="text-muted-foreground text-xs">Leave empty = use default; {meta.offHint}.</p>}
+      {!compact && <p className="text-muted-foreground text-xs">Leave blank = use default; {meta.offHint}.</p>}
     </div>
   );
 }
 
-/** Three-layer retry overrides inside the model profile drawer (the three endpoint-scoped layers). */
+/** Three override layers in model config drawer (the three that follow the endpoint). */
 export function ProfileRetryFields({
   value,
   onChange,
@@ -241,9 +240,9 @@ export function ProfileRetryFields({
   return (
     <div className="grid gap-3 rounded-lg border p-3">
       <div className="grid gap-0.5">
-        <Label className="text-sm">Retry Overrides</Label>
+        <Label className="text-sm">Retry overrides</Label>
         <p className="text-muted-foreground text-xs">
-          Applies only to this profile, overriding the global defaults in &ldquo;Retry &amp; Backoff&rdquo;. Leave empty to inherit global settings; set attempts to -1 to disable a layer; set an interval to replace exponential backoff with a fixed delay. Circuit breaker and intent re-run are process-wide and configured on the global tab.
+          Only takes effect for this config, overriding the global default in "Retry and backoff". Leave blank = follow global; attempts = -1 turns off this retry layer; interval set = use fixed interval instead of exponential backoff. Circuit breaker and intent rerun are process-level, only adjustable on the global page.
         </p>
       </div>
       {(["connect", "empty", "stream"] as const).map((k) => (
@@ -261,7 +260,7 @@ export function ProfileRetryFields({
   );
 }
 
-/** "Retry & Backoff" tab: global default settings for all five layers. */
+/** "Retry and backoff" tab: global default values for all five layers. */
 export function RetryPolicyPanel() {
   const [policy, setPolicy] = React.useState<LLMRetryPolicy>(ZERO_POLICY);
   const [loading, setLoading] = React.useState(true);
@@ -273,7 +272,7 @@ export function RetryPolicyPanel() {
       const p = await api.llmRetryPolicy();
       setPolicy({ ...ZERO_POLICY, ...p });
     } catch (e) {
-      toast.error(`Failed to load retry policy: ${(e as Error).message}`);
+      toast.error(`Failed to read retry policy: ${(e as Error).message}`);
     } finally {
       setLoading(false);
     }
@@ -287,10 +286,10 @@ export function RetryPolicyPanel() {
     if (saving) return;
     setSaving(true);
     try {
-      // Backend clamps out-of-range values and returns the saved policy; refresh directly from the response.
+      // Backend clamps out-of-range values back into range and returns them; use returned values directly, what you see is what you get.
       const saved = await api.saveLLMRetryPolicy(policy);
       setPolicy({ ...ZERO_POLICY, ...saved });
-      toast.success("Saved and applied immediately (in-flight calls keep previous parameters)");
+      toast.success("Saved, takes effect immediately (current in-flight call still uses old params)");
     } catch (e) {
       toast.error(`Save failed: ${(e as Error).message}`);
     } finally {
@@ -303,7 +302,7 @@ export function RetryPolicyPanel() {
   if (loading) {
     return (
       <div className="flex items-center gap-2 rounded-lg border border-dashed p-10 text-muted-foreground text-sm">
-        <Loader2Icon className="size-4 animate-spin" /> Loading retry policy…
+        <Loader2Icon className="size-4 animate-spin" /> Reading retry policy…
       </div>
     );
   }
@@ -311,12 +310,12 @@ export function RetryPolicyPanel() {
   return (
     <div className="grid gap-4">
       <div className="rounded-lg border bg-muted/30 p-3 text-muted-foreground text-xs leading-relaxed">
-        A failed model call passes through five retry layers from innermost to outermost:
-        <span className="text-foreground"> Connection → Empty Response → Same-Provider Safe Window → Pool Circuit Breaker → Intent Re-run</span>
-        . Outer layers only run after inner layers are exhausted, meaning retry counts
-        <span className="text-foreground"> multiply</span>
-        — maxing out every layer can burn dozens of requests on a single blip.
-        Leaving all fields empty uses the built-in defaults. The first three layers can be overridden per model profile.
+        A model call failure goes through five retry layers in sequence, from inner to outer:
+        <span className="text-foreground"> Connect → Empty response → Same provider safety window → Circuit breaker → Intent rerun</span>
+        . Inner layers exhausted before outer layers, so counts are
+        <span className="text-foreground"> multiplied</span>
+        —max out every layer and one jitter could burn dozens of requests.
+        Leave all blank for current default values, behavior identical to not having this page. The first three layers can be overridden per model config.
       </div>
 
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
@@ -331,7 +330,7 @@ export function RetryPolicyPanel() {
           Save
         </Button>
         <Button variant="outline" onClick={() => setPolicy(ZERO_POLICY)} disabled={saving}>
-          Reset All to Default
+          Restore all defaults
         </Button>
       </div>
     </div>

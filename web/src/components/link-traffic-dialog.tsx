@@ -3,6 +3,7 @@
 import * as React from "react";
 
 import { toast } from "sonner";
+import { useTranslation } from "react-i18next";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -28,6 +29,7 @@ export function LinkTrafficDialog({
   onClose: () => void;
   onBound: () => void;
 }) {
+  const { t } = useTranslation();
   const [query, setQuery] = React.useState("");
   const [page, setPage] = React.useState(1);
   const [data, setData] = React.useState<FindingsPage | null>(null);
@@ -66,7 +68,7 @@ export function LinkTrafficDialog({
         selected.finding_id,
         trafficIds.map((traffic_id) => ({ traffic_id })),
       );
-      toast.success(`Linked ${trafficIds.length} traffic item(s) to finding #${selected.finding_id}`);
+      toast.success(t("link_traffic.bound", { count: trafficIds.length, id: selected.finding_id }));
       onBound();
       onClose();
     } catch (e) {
@@ -84,15 +86,15 @@ export function LinkTrafficDialog({
     >
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>Link to Finding</DialogTitle>
-          <DialogDescription>Save the selected {trafficIds.length} traffic item(s) as evidence for an existing finding.</DialogDescription>
+          <DialogTitle>{t("link_traffic.title")}</DialogTitle>
+          <DialogDescription>{t("link_traffic.desc", { count: trafficIds.length })}</DialogDescription>
         </DialogHeader>
         <FieldGroup>
           <Field>
-            <FieldLabel htmlFor="link-finding-query">Find Finding</FieldLabel>
+            <FieldLabel htmlFor="link-finding-query">{t("link_traffic.find_finding")}</FieldLabel>
             <Input
               id="link-finding-query"
-              placeholder="Name / summary / vulnerability class"
+              placeholder={t("link_traffic.query_placeholder")}
               value={query}
               onChange={(e) => {
                 setQuery(e.target.value);
@@ -126,16 +128,16 @@ export function LinkTrafficDialog({
           ))}
           {!data?.items.length ? (
             <p className="py-6 text-center text-sm text-muted-foreground">
-              {loading ? "Loading..." : "No matching findings. Please record a finding first."}
+              {loading ? t("common.loading") : t("link_traffic.no_match")}
             </p>
           ) : null}
         </div>
         <div className="flex items-center justify-between gap-2">
           <Button variant="outline" size="sm" disabled={loading || page <= 1} onClick={() => setPage((p) => p - 1)}>
-            Previous
+            {t("pagination.prev_page")}
           </Button>
           <span className="text-xs">
-            Page {page} · {data?.total ?? 0} total
+            {t("link_traffic.page", { page })} {t("pagination.of")} {data?.total ?? 0} {t("pagination.items")}
           </span>
           <Button
             variant="outline"
@@ -143,18 +145,18 @@ export function LinkTrafficDialog({
             disabled={loading || page * 20 >= (data?.total ?? 0)}
             onClick={() => setPage((p) => p + 1)}
           >
-            Next
+            {t("pagination.next_page")}
           </Button>
         </div>
         <p className="text-sm">
-          {selected ? `Selected finding: #${selected.finding_id} ${selected.name || selected.vulnclass}` : "Please select a finding"}
+          {selected ? t("link_traffic.selected", { id: selected.finding_id, name: selected.name || selected.vulnclass }) : t("link_traffic.select_finding")}
         </p>
         <DialogFooter>
           <Button variant="outline" disabled={busy} onClick={onClose}>
-            Cancel
+            {t("common.cancel")}
           </Button>
           <Button disabled={busy || !selected} onClick={() => void save()}>
-            {busy ? "Saving..." : "Confirm Link"}
+            {busy ? t("traffic_picker.saving") : t("link_traffic.confirm_bind")}
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -10,9 +10,10 @@ import (
 	"github.com/TNduna/VMT-23/selfupdate"
 )
 
-// releaseCache 是保护 GitHub 配额的那一层：未认证的 API 只有 60 次/小时/IP，
-// 而顶栏的"有新版本"提示每次整页加载都会查一次。缓存一旦失效，用户多开几个
-// 标签页就会把配额耗光，之后真想更新反而查不动。
+// releaseCache protects GitHub API quota: unauthenticated requests are limited to
+// 60/hour/IP, while the top bar's "new version" indicator checks on every full page
+// load. If caching breaks, opening a few tabs exhausts the quota and subsequent
+// real update checks fail.
 
 func newTestCache(fetch func(context.Context, *http.Client) (*selfupdate.Release, error)) *releaseCache {
 	return &releaseCache{fetch: fetch}
@@ -26,7 +27,7 @@ func TestReleaseCacheServesFromCache(t *testing.T) {
 	})
 
 	for range 5 {
-		rel, err := c.get(t.Context(), nil, false)
+		rel, err := c.get(t.Context(), nil, false, "")
 		if err != nil {
 			t.Fatalf("get: %v", err)
 		}
@@ -35,7 +36,7 @@ func TestReleaseCacheServesFromCache(t *testing.T) {
 		}
 	}
 	if calls != 1 {
-		t.Errorf("5 次查询只应回源 1 次，实际 %d 次", calls)
+		t.Errorf("5 queries should hit origin only once, got %d", calls)
 	}
 }
 
@@ -46,15 +47,16 @@ func TestReleaseCacheForceBypasses(t *testing.T) {
 		return &selfupdate.Release{TagName: "v0.3.8"}, nil
 	})
 
-	if _, err := c.get(t.Context(), nil, false); err != nil {
+	if _, err := c.get(t.Context(), nil, false, ""); err != nil {
 		t.Fatal(err)
 	}
-	// 用户点「检查更新」必须拿到实时结果，否则刚发布的版本要等缓存过期才看得见。
-	if _, err := c.get(t.Context(), nil, true); err != nil {
+	// Clicking "Check for Updates" must fetch a fresh result; otherwise newly published
+	// versions would stay hidden until the cache expires.
+	if _, err := c.get(t.Context(), nil, true, ""); err != nil {
 		t.Fatal(err)
 	}
 	if calls != 2 {
-		t.Errorf("force 应绕过缓存，期望回源 2 次，实际 %d 次", calls)
+		t.Errorf("force should bypass cache: expected 2 origin calls, got %d", calls)
 	}
 }
 
@@ -65,16 +67,16 @@ func TestReleaseCacheExpiresAfterTTL(t *testing.T) {
 		return &selfupdate.Release{TagName: "v0.3.8"}, nil
 	})
 
-	if _, err := c.get(t.Context(), nil, false); err != nil {
+	if _, err := c.get(t.Context(), nil, false, ""); err != nil {
 		t.Fatal(err)
 	}
-	// 把落库时间往前拨到刚过期，模拟 TTL 到点。
+	// Move the cached timestamp back just past expiry to simulate TTL expiration.
 	c.at = time.Now().Add(-releaseTTL - time.Second)
-	if _, err := c.get(t.Context(), nil, false); err != nil {
+	if _, err := c.get(t.Context(), nil, false, ""); err != nil {
 		t.Fatal(err)
 	}
 	if calls != 2 {
-		t.Errorf("TTL 过期后应重新回源，期望 2 次，实际 %d 次", calls)
+		t.Errorf("should refetch after TTL expires: expected 2 calls, got %d", calls)
 	}
 }
 
@@ -82,30 +84,30 @@ func TestReleaseCacheUsesShorterTTLForErrors(t *testing.T) {
 	calls := 0
 	c := newTestCache(func(context.Context, *http.Client) (*selfupdate.Release, error) {
 		calls++
-		return nil, errors.New("github 不可达")
+		return nil, errors.New("github unreachable")
 	})
 
-	if _, err := c.get(t.Context(), nil, false); err == nil {
-		t.Fatal("期望返回错误")
+	if _, err := c.get(t.Context(), nil, false, ""); err == nil {
+		t.Fatal("expected an error")
 	}
-	// 失败结果也要缓存一会儿，否则 GitHub 不可达时每次页面加载都白等一次超时。
-	if _, err := c.get(t.Context(), nil, false); err == nil {
-		t.Fatal("期望返回错误")
+	// Failure results should also be cached briefly; otherwise every page load waits for a timeout when GitHub is unreachable.
+	if _, err := c.get(t.Context(), nil, false, ""); err == nil {
+		t.Fatal("expected an error")
 	}
 	if calls != 1 {
-		t.Errorf("错误应短时缓存，期望回源 1 次，实际 %d 次", calls)
+		t.Errorf("errors should be cached briefly: expected 1 origin call, got %d", calls)
 	}
 
-	// 但错误的 TTL 必须明显短于成功的，网络恢复后要能很快自愈。
+	// Error TTL must be significantly shorter than success TTL so recovery is quick once the network returns.
 	if releaseErrTTL >= releaseTTL {
-		t.Fatalf("错误 TTL(%v) 必须短于成功 TTL(%v)", releaseErrTTL, releaseTTL)
+		t.Fatalf("error TTL(%v) must be shorter than success TTL(%v)", releaseErrTTL, releaseTTL)
 	}
 	c.at = time.Now().Add(-releaseErrTTL - time.Second)
-	if _, err := c.get(t.Context(), nil, false); err == nil {
-		t.Fatal("期望返回错误")
+	if _, err := c.get(t.Context(), nil, false, ""); err == nil {
+		t.Fatal("expected an error")
 	}
 	if calls != 2 {
-		t.Errorf("错误 TTL 过期后应重试，期望 2 次，实际 %d 次", calls)
+		t.Errorf("should retry after error TTL expires: expected 2 calls, got %d", calls)
 	}
 }
 
@@ -114,42 +116,87 @@ func TestReleaseCacheDoesNotPoisonOnCallerCancel(t *testing.T) {
 	c := newTestCache(func(ctx context.Context, _ *http.Client) (*selfupdate.Release, error) {
 		return good, nil
 	})
-	if _, err := c.get(t.Context(), nil, false); err != nil {
+	if _, err := c.get(t.Context(), nil, false, ""); err != nil {
 		t.Fatal(err)
 	}
 
-	// 访客关掉标签页会取消请求。那不代表 GitHub 有问题，绝不能把"已取消"
-	// 写进缓存——否则接下来 30 分钟内每个访客都会收到一条莫名其妙的错误。
+	// Closing a browser tab cancels the request. That does not mean GitHub is broken, so
+	// "canceled" must never be written into the cache — otherwise every visitor over the next
+	// 30 minutes would receive a spurious error.
 	c.fetch = func(ctx context.Context, _ *http.Client) (*selfupdate.Release, error) {
 		return nil, ctx.Err()
 	}
-	c.at = time.Now().Add(-releaseTTL - time.Second) // 让缓存过期，逼它回源
+	c.at = time.Now().Add(-releaseTTL - time.Second) // expire cache to force origin fetch
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := c.get(ctx, nil, false); err == nil {
-		t.Fatal("调用方已取消时应把错误透传给它")
+	if _, err := c.get(ctx, nil, false, ""); err == nil {
+		t.Fatal("should propagate error when caller context is canceled")
 	}
 
-	// 关键不变量：被取消的那一次不留下任何痕迹——缓存里既没有"已取消"这个错误，
-	// 也还保着上一次的好结果。
+	// Key invariant: the canceled call leaves no trace — neither a cached "canceled" error
+	// nor loss of the previous good release.
 	if c.err != nil {
-		t.Fatalf("取消错误不应写进缓存，得到 %v", c.err)
+		t.Fatalf("cancellation error must not be cached, got %v", c.err)
 	}
 	if c.rel == nil || c.rel.TagName != "v0.3.8" {
-		t.Fatalf("缓存应保留上一次的好结果，得到 %+v", c.rel)
+		t.Fatalf("cache should preserve previous good release, got %+v", c.rel)
 	}
 
-	// 那次取消没换来任何新数据，所以下一个访客理应重新回源——而且能正常拿到结果，
-	// 不会被上一次的取消连累。
+	// Since the canceled call fetched no new data, the next caller should refetch from origin
+	// and succeed without being affected by the prior cancellation.
 	c.fetch = func(context.Context, *http.Client) (*selfupdate.Release, error) {
 		return good, nil
 	}
-	rel, err := c.get(t.Context(), nil, false)
+	rel, err := c.get(t.Context(), nil, false, "")
 	if err != nil {
-		t.Fatalf("取消之后的正常请求不应报错: %v", err)
+		t.Fatalf("subsequent normal request after cancellation should not fail: %v", err)
 	}
 	if rel == nil || rel.TagName != "v0.3.8" {
-		t.Fatalf("应拿到正常结果，得到 %+v", rel)
+		t.Fatalf("should receive normal release, got %+v", rel)
 	}
 }
+
+func TestReleaseCacheChangesWithNetwork(t *testing.T) {
+	calls := 0
+	c := newTestCache(func(context.Context, *http.Client) (*selfupdate.Release, error) {
+		calls++
+		if calls == 1 {
+			return nil, errors.New("direct unavailable")
+		}
+		return &selfupdate.Release{TagName: "v0.3.21"}, nil
+	})
+	if _, err := c.get(t.Context(), nil, false, ""); err == nil {
+		t.Fatal("expected direct error")
+	}
+	if _, err := c.get(t.Context(), nil, false, "http://localhost:7897"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.get(t.Context(), nil, false, "http://localhost:7897"); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 2 {
+		t.Fatalf("same proxy should reuse cache; calls=%d", calls)
+	}
+	if _, err := c.get(t.Context(), nil, false, ""); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 3 {
+		t.Fatalf("switching back to direct must refetch; calls=%d", calls)
+	}
+}
+
+func TestUpdateSettingsValidation(t *testing.T) {
+	for _, tc := range []struct {
+		proxy string
+		valid bool
+	}{
+		{"", true}, {" http://127.0.0.1:7897 ", true}, {"localhost:7897", false},
+	} {
+		cfg := updateSettings{Proxy: tc.proxy}
+		if err := cfg.validate(); (err == nil) != tc.valid {
+			t.Errorf("validation: %v", err)
+		}
+	}
+}
+

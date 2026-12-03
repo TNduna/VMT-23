@@ -6,7 +6,7 @@ import (
 	"github.com/TNduna/VMT-23/db"
 )
 
-// ---------- P3 agent triggers (仅自定义 agent) ----------
+// ---------- P3 agent triggers (custom agents only) ----------
 
 func (s *Server) pgListTriggers(w http.ResponseWriter, r *http.Request) {
 	pg, a, ok := s.agentByKey(w, r)
@@ -42,10 +42,10 @@ type triggerReq struct {
 // at least one condition, and on_tool_call requires a non-empty tool set.
 func validateTrigger(req *triggerReq) string {
 	if req.IntervalSec == 0 && !req.OnFinding && !req.OnGoalMet && !req.OnTaskTimeout && !req.OnToolCall && !req.OnTaskCreate {
-		return "Select at least one trigger condition (interval / finding discovered / goal met / task timeout / tool call / task created)"
+		return "select at least one trigger condition (interval/finding/goal-met/task-timeout/tool-call/task-create)"
 	}
 	if req.OnToolCall && len(req.ToolNames) == 0 {
-		return "Tool call trigger requires at least one tool to be selected"
+		return "tool-call trigger requires at least one tool"
 	}
 	return ""
 }
@@ -56,7 +56,7 @@ func (s *Server) pgCreateTrigger(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a.Builtin {
-		writeErr(w, 400, "Triggers are only supported for custom agents")
+		writeErr(w, 400, "Triggers only support custom agents")
 		return
 	}
 	var req triggerReq
@@ -136,3 +136,4 @@ func (s *Server) pgDeleteTrigger(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 200, map[string]any{"deleted": id})
 }
+

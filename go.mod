@@ -1,8 +1,9 @@
 module github.com/TNduna/VMT-23
 
-go 1.26.3
+go 1.26.10
 
 require (
+	mvdan.cc/sh/v3 v3.10.0
 	github.com/Autumn-27/norma v0.4.3
 	github.com/golang-jwt/jwt/v5 v5.3.1
 	github.com/google/uuid v1.6.0
@@ -61,6 +62,3 @@ require (
 	modernc.org/memory v1.11.0 // indirect
 )
 
-
-
-replace github.com/TNduna/norma => github.com/Autumn-27/norma v0.4.3

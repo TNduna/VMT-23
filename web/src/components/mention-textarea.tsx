@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useTranslation } from "react-i18next";
 
 import { AtSignIcon, ChevronRightIcon, Loader2Icon, XIcon } from "lucide-react";
 
@@ -26,6 +27,7 @@ type Props = Omit<React.ComponentProps<"textarea">, "value" | "onChange" | "ref"
 };
 
 export function MentionTextarea({ value, onValueChange, onKeyDown, className, inputGroup, disabled, ...props }: Props) {
+  const { t } = useTranslation();
   const textarea = React.useRef<HTMLTextAreaElement>(null);
   const composing = React.useRef(false);
   const pendingKeyboardIndex = React.useRef<number | null>(null);
@@ -198,7 +200,7 @@ export function MentionTextarea({ value, onValueChange, onKeyDown, className, in
               value={value}
               disabled={disabled}
               className={className}
-              aria-label={props["aria-label"] ?? "Message, type @ to mention records"}
+              aria-label={props["aria-label"] ?? t("mention.aria_label")}
               aria-autocomplete="list"
               aria-controls={open ? listId : undefined}
               aria-expanded={open}
@@ -230,20 +232,20 @@ export function MentionTextarea({ value, onValueChange, onKeyDown, className, in
           onInteractOutside={(event) => {
             if (event.target === textarea.current) event.preventDefault();
           }}
-          aria-label="Select mentioned record"
+          aria-label={t("mention.select_record")}
         >
           <div className="flex items-center justify-between px-2 py-1 text-muted-foreground text-xs">
             <span>
               {categories.length
-                ? "Select mention type"
-                : `Search ${mentionKinds.find((kind) => kind.kind === search.kind)?.label ?? "all records"}`}
+                ? t("mention.select_type")
+                : `${t("mention.searching")}${mentionKinds.find((kind) => kind.kind === search.kind)?.label ?? t("mention.all_records")}`}
             </span>
-            <span>↑↓ Select · Enter Confirm · Esc Close</span>
+            <span>{t("mention.key_hint")}</span>
           </div>
           <div
             id={listId}
             role="listbox"
-            aria-label="Mention candidates"
+            aria-label={t("mention.reference_candidates")}
             className="max-h-60 overflow-y-auto"
             onScroll={(event) => {
               const list = event.currentTarget;
@@ -272,17 +274,17 @@ export function MentionTextarea({ value, onValueChange, onKeyDown, className, in
             {!categories.length && loading && (
               <div role="status" className="flex items-center gap-2 p-3 text-muted-foreground text-sm">
                 <Loader2Icon className="size-4 animate-spin" />
-                Searching...
+                {t("common.loading")}
               </div>
             )}
             {!categories.length && !loading && error && (
               <div role="alert" className="p-3 text-destructive text-sm">
-                Search failed: {error}. Please type again to retry.
+                {t("mention.search_failed", { error })} {t("mention.retry")}
               </div>
             )}
             {!categories.length && !loading && !error && !items.length && (
               <div role="status" className="p-3 text-muted-foreground text-sm">
-                No matching records. Try a different name, address, or ID.
+                {t("mention.no_match")}
               </div>
             )}
             {items.map((item, index) => (
@@ -310,17 +312,17 @@ export function MentionTextarea({ value, onValueChange, onKeyDown, className, in
           </div>
           {!categories.length && (
             <p className="px-2 py-1 text-muted-foreground text-xs">
-              {loadingMore && <span role="status">Loading more...</span>}
+              {loadingMore && <span role="status">{t("mention.loading_more")}</span>}
               {!loadingMore && nextCursor && (
                 <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={loadMore}>
-                  {pageError ? "Failed to load, click to retry" : `Showing ${items.length} items, scroll down for more`}
+                  {pageError ? t("mention.load_failed") : t("mention.showing_more", { count: items.length })}
                 </button>
               )}
-              {!loadingMore && !nextCursor && !loading && !error && items.length > 0 && `Showing all ${items.length} items`}
+              {!loadingMore && !nextCursor && !loading && !error && items.length > 0 && t("mention.showing_all", { count: items.length })}
               {!loadingMore &&
                 !nextCursor &&
                 (loading || !!error || items.length === 0) &&
-                "Type a name, address, or ID to search records"}
+                t("mention.search_hint")}
             </p>
           )}
         </PopoverContent>
@@ -335,7 +337,7 @@ export function MentionTextarea({ value, onValueChange, onKeyDown, className, in
               <button
                 type="button"
                 disabled={disabled}
-                aria-label={`Remove mention ${item.label}`}
+                aria-label={t("mention.remove_mention", { label: item.label })}
                 onClick={() => {
                   onValueChange(value.slice(0, item.start) + value.slice(item.start + item.token.length));
                   setCursor(null);
@@ -345,7 +347,7 @@ export function MentionTextarea({ value, onValueChange, onKeyDown, className, in
               </button>
             </Badge>
           ))}
-          <span className="text-muted-foreground text-xs">Fetches latest details on send · Max 10 items</span>
+          <span className="text-muted-foreground text-xs">{t("mention.send_hint")}</span>
         </div>
       )}
     </div>

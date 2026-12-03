@@ -12,7 +12,7 @@ import (
 
 const FindingRetestAgentKey = "retester"
 
-var ErrRetestNotRunning = errors.New("this retest has already finished or has not started yet; please start a new retest from the finding details")
+var ErrRetestNotRunning = errors.New("This retest has ended or has not started; start a new retest from the finding details")
 
 // FindingRetest is an immutable historical test once its conversation turn ends.
 // Snapshot is only loaded for the agent, never sent with the history list.
@@ -124,9 +124,9 @@ func (d *DB) CreateFindingRetest(ctx context.Context, findingID int64, notes str
 }
 
 func (r *FindingRetest) InitialMessage() string {
-	msg := fmt.Sprintf("Please retest finding #%d. First call get_finding_retest_context to read the original evidence and constraints bound to this session, then run targeted verification, and finally call record_finding_retest_result to save your conclusion.", r.FindingID)
+	msg := fmt.Sprintf("Please retest finding #%d. First call get_finding_retest_context to load the original evidence and constraints for this session, perform targeted verification, and then call record_finding_retest_result to save the verdict.", r.FindingID)
 	if r.Notes != "" {
-		msg += "\n\nAdditional notes for this retest:\n" + r.Notes
+		msg += "\n\nAdditional retest notes:\n" + r.Notes
 	}
 	return msg
 }
@@ -160,8 +160,8 @@ func (d *DB) FindingRetestForConversation(ctx context.Context, conversationID in
 // FailPendingRetestForConversation seals a conversation's unfinished retest when
 // the runner could not even load it — the retest ID is unknown on that path, so
 // the conversation ID is the only handle. Without it a transient read error
-// leaves the row 'pending' forever: the findings list keeps showing Retesting and
-// every later Start Retest is deduped against a run that is not happening, with only
+// leaves the row 'pending' forever: the findings list keeps showing “retesting,” and
+// every later retest request is deduplicated against a run that is not happening, with only
 // a process restart (RecoverFindingRetests) able to clear it.
 func (d *DB) FailPendingRetestForConversation(conversationID int64, reason string) error {
 	_, err := d.Exec(`UPDATE finding_retests SET status='failed', error=$2, finished_at=now()
@@ -186,10 +186,10 @@ func (d *DB) RecordFindingRetestResult(ctx context.Context, conversationID int64
 	}
 	summary, evidence = strings.TrimSpace(summary), strings.TrimSpace(evidence)
 	if summary == "" || evidence == "" {
-		return errors.New("summary and evidence cannot be empty; if inconclusive, explain what was checked and why it was blocked")
+		return errors.New("summary and evidence cannot be empty; if the result cannot be confirmed, describe the checks performed and the reason it is blocked")
 	}
 	if len(summary) > 16000 || len(evidence) > 128000 {
-		return errors.New("retest result is too long (summary <= 16KB, evidence <= 128KB)")
+		return errors.New("Retest result is too long (summary ≤ 16KB, evidence ≤ 128KB)")
 	}
 	res, err := d.ExecContext(ctx, `UPDATE finding_retests SET verdict=$2,summary=$3,evidence=$4
 	WHERE conversation_id=$1 AND status='running' AND (verdict='' OR (verdict=$2 AND summary=$3 AND evidence=$4))`, conversationID, verdict, summary, evidence)
@@ -228,7 +228,7 @@ func (d *DB) FinishFindingRetest(id int64, status, reason string) error {
 	var finalStatus, verdict string
 	err = tx.QueryRow(`UPDATE finding_retests SET
 	status=CASE WHEN $2='completed' AND verdict='' THEN 'failed' ELSE $2 END,
-	error=CASE WHEN $2='completed' AND verdict='' THEN 'Agent did not save a retest conclusion; please inspect the session and retry' ELSE $3 END,
+	error=CASE WHEN $2='completed' AND verdict='' THEN 'Agent did not save a retest verdict; inspect the conversation and retry the retest' ELSE $3 END,
 	finished_at=now() WHERE id=$1 AND status IN ('pending','running') RETURNING status,verdict`, id, status, reason).Scan(&finalStatus, &verdict)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil // A replay must not overwrite a later manual triage decision.
@@ -237,8 +237,15 @@ func (d *DB) FinishFindingRetest(id int64, status, reason string) error {
 		return err
 	}
 	if finalStatus == "completed" && verdict == "fixed" {
-		// Use the notification-aware path so automatic fixed triage shares the exact
-		// same semantics as manual status changes in the finding detail UI.
+		// Use the notification-aware version, sharing the same semantics as manual status changes on the detail page.
+		//
+		// Previously this was a bare UPDATE: when a retest verdict was “fixed,” the status changed, but channels configured for
+		// on_status_change received no notification—the status changed silently in the UI,
+		// and operators only noticed after opening the platform. The status update and notification event must be stored together;
+		// SetFindingStatusTx handles details such as not recording an event when the status has not changed.
+		// Use context.Background(): this function follows the legacy no-context style throughout (d.Begin()/
+		// tx.QueryRow/tx.Exec), so there is no cancellation signal to propagate. Adding a ctx parameter would
+		// affect server call sites and multiple tests, outside the scope of this change.
 		if _, _, _, _, err := SetFindingStatusTx(context.Background(), tx, findingID, FindingFixed); err != nil {
 			return err
 		}
@@ -247,6 +254,6 @@ func (d *DB) FinishFindingRetest(id int64, status, reason string) error {
 }
 
 func (d *DB) RecoverFindingRetests() error {
-	_, err := d.Exec(`UPDATE finding_retests SET status='stopped', error='Server restarted; retest was interrupted, please start a new retest', finished_at=now() WHERE status IN ('pending','running')`)
+	_, err := d.Exec(`UPDATE finding_retests SET status='stopped', error='Service restarted; retest interrupted, please initiate again', finished_at=now() WHERE status IN ('pending','running')`)
 	return err
 }

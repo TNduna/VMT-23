@@ -147,7 +147,7 @@ func (t *Trace) Finish() {
 	t.mu.Unlock()
 	for _, c := range calls {
 		if c.complete != nil {
-			c.complete("unknown", "Execution finished without receiving tool result", false)
+			c.complete("unknown", "execution ended but no tool result received", false)
 		}
 	}
 }
@@ -212,3 +212,4 @@ func bounded(s string, limit int) (string, bool) {
 	}
 	return s[:end], true
 }
+

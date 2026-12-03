@@ -6,12 +6,11 @@ import { CheckIcon, CopyIcon } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
+import { useTranslation } from "react-i18next";
 import { cn, copyText } from "@/lib/utils";
 
 type CopyButtonProps = {
-  // Text to copy; button is disabled when empty.
   text: string | null | undefined;
-  // Toast message shown after copying; defaults to "Copied".
   successMessage?: string;
   label?: React.ReactNode;
   size?: React.ComponentProps<typeof Button>["size"];
@@ -19,8 +18,6 @@ type CopyButtonProps = {
   className?: string;
 };
 
-// CopyButton is the unified "copy to clipboard" button: built-in success/failure feedback,
-// with automatic fallback in non-secure HTTP contexts (see copyText).
 export function CopyButton({
   text,
   successMessage = "Copied",
@@ -29,6 +26,7 @@ export function CopyButton({
   variant = "outline",
   className,
 }: CopyButtonProps) {
+  const { t } = useTranslation();
   const [copied, setCopied] = React.useState(false);
   const timer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -47,7 +45,7 @@ export function CopyButton({
       if (timer.current) clearTimeout(timer.current);
       timer.current = setTimeout(() => setCopied(false), 1500);
     } else {
-      toast.error("Copy failed; please select and copy the text manually");
+      toast.error(t("copy.failed"));
     }
   }
 

@@ -21,7 +21,7 @@ func TestRenderSystemOverrideAndFallback(t *testing.T) {
 		}
 		return "", false
 	}
-	if got := renderSystem("planner", "DEFAULT", PlannerVars{Goal: "compromise X", Scope: "*.x.com"}); got != "Goal:compromise X Scope:*.x.com" {
+	if got := renderSystem("planner", "DEFAULT", PlannerVars{Goal: "Compromise X", Scope: "*.x.com"}); got != "Goal:Compromise X Scope:*.x.com" {
 		t.Fatalf("override render: %q", got)
 	}
 
@@ -32,13 +32,13 @@ func TestRenderSystemOverrideAndFallback(t *testing.T) {
 	}
 
 	// full plannerSystem path: DB body [A] is honored, then the code-owned tail
-	// [C] (Intermediate Artifact Output Specification) is ALWAYS appended — editing the body can't drop it.
+	// [C] (intermediate artifact output specification) is ALWAYS appended — editing the body can't drop it.
 	PromptOverride = func(k string) (string, bool) { return "PLANNER {{.Goal}}", true }
-	got := plannerSystem("compromise X", "/data", "/data")
-	if !strings.HasPrefix(got, "PLANNER compromise X") {
+	got := plannerSystem("Compromise X", "/data", "/data")
+	if !strings.HasPrefix(got, "PLANNER Compromise X") {
 		t.Fatalf("plannerSystem body not honored: %q", got)
 	}
-	if !strings.Contains(got, "Intermediate Artifact Output Specification") || !strings.Contains(got, "/data") {
+	if !strings.Contains(got, "Intermediate artifact output specification") || !strings.Contains(got, "/data") {
 		t.Fatalf("plannerSystem missing code-owned artifact tail: %q", got)
 	}
 
@@ -60,7 +60,7 @@ func TestRenderSystemOverrideAndFallback(t *testing.T) {
 	if strings.Contains(recording, "traffic_refs") {
 		t.Fatalf("worker bypassed shared optional evidence policy: %q", recording)
 	}
-	if !strings.Contains(recording, "Intermediate Artifact Output Specification") {
+	if !strings.Contains(recording, "Intermediate artifact output specification") {
 		t.Fatalf("worker missing artifact tail: %q", recording)
 	}
 	// Egress proxy set but capture OFF (no CA): the ProxyAddr template branch still

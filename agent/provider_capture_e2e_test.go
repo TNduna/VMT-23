@@ -129,3 +129,4 @@ func TestCapturePropagatesThroughNormaProvider(t *testing.T) {
 		t.Errorf("RawResponse mismatch:\n got: %q\nwant: %q", capt.RawResponse(), sse)
 	}
 }
+

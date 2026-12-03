@@ -32,10 +32,10 @@ import { ConfigField, FilterSummary } from "./_components/channel-form";
 import { DeliveryList } from "./_components/delivery-list";
 import { formatBacklog, StatTile } from "./_components/stat-tile";
 
-// This page only handles orchestration: loading data, maintaining form state, and calling APIs.
-// Field definitions and parsers live in _components/channel-fields.ts, controls and filter summary in
-// _components/channel-form.tsx, and delivery history in _components/delivery-list.tsx —
-// split out so each can be understood on its own instead of crowding into an 1100-line file.
+// 本页只负责编排：加载数据、维护表单状态、调用接口。
+// 字段定义与解析在 _components/channel-fields.ts，控件与过滤摘要在
+// _components/channel-form.tsx，投递记录在 _components/delivery-list.tsx——
+// 拆开是因为它们各自能被单独读懂，而挤在一个文件里时这个页面接近 1100 行。
 export default function NotifyPage() {
   const [meta, setMeta] = React.useState<NotificationMeta | null>(null);
   const [channels, setChannels] = React.useState<NotificationChannel[]>([]);
@@ -59,13 +59,13 @@ export default function NotifyPage() {
         setBaseURL(m.public_base_url);
         setDigestMin(m.digest_interval_min);
       })
-      .catch((e) => toast.error("Failed to load notification settings: " + (e as Error).message));
-    // Channel list load failures must be reported: failing silently would show "no channels",
-    // making users think their configuration was lost, which is much more alarming than an error toast.
+      .catch((e) => toast.error("Failed to read push config: " + (e as Error).message));
+    // 渠道列表加载失败要报出来：静默失败会显示成「一个渠道都没有」，
+    // 用户会以为配置丢了，比直接报错更让人慌。
     api
       .notifyChannels()
       .then(setChannels)
-      .catch((e) => toast.error("Failed to load channels: " + (e as Error).message));
+      .catch((e) => toast.error("Failed to read channel list: " + (e as Error).message));
   }, []);
   React.useEffect(() => {
     load();
@@ -86,7 +86,7 @@ export default function NotifyPage() {
 
   function openEdit(ch: NotificationChannel) {
     setEditing(ch);
-    // filter is a Go struct on the backend and always serializes as an object (never null), so no fallback needed.
+    // filter 在后端是 Go 结构体，永远序列化成对象（不会是 null），所以不需要兜底。
     const f = ch.filter;
     setForm({
       name: ch.name,
@@ -94,8 +94,8 @@ export default function NotifyPage() {
       mode: ch.mode,
       enabled: ch.enabled,
       ratePerMin: String(ch.rate_per_min),
-      // Credentials in the backend-echoed config are masked values; put them into the form as-is
-      // and send them back unchanged on submit so the backend preserves the stored values.
+      // 后端回显的 config 里凭据是掩码值；原样放进表单，提交时原样送回，
+      // 后端据此保留库中原值。
       config: { ...ch.config },
       minSeverity: f.min_severity ?? "",
       includeText: (f.vulnclass_include ?? []).join("\n"),
@@ -107,18 +107,17 @@ export default function NotifyPage() {
     setOpen(true);
   }
 
-  // buildConfig converts form state into channel config.
+  // buildConfig 把表单状态转成渠道 config。
   //
-  // Single rule with two value categories:
-  //   - Masked values ("__masked__...") are sent back as-is → backend interprets this as "unchanged, keep stored value"
-  //   - Everything else is submitted as entered by the user; an empty string clears the field
+  // 唯一的规则，两类值：
+  //   - 掩码值（"__masked__..."）原样送回 → 后端解读为「这个字段没改，保留库中原值」
+  //   - 其余一律按用户输入提交，空串即「清空该字段」
   //
-  // We intentionally avoid special-casing credential fields (e.g. "skip if empty"), because that
-  // would make it **impossible for users to clear** a misconfigured secret — no UI action could
-  // express "delete this". Under the current rule, clearing the input clears the field, which is
-  // unambiguous and user-controllable.
-  // Masked values never appear inside the input element itself (see ConfigField), so text in the
-  // input always means text actively entered by the user.
+  // 之所以不特殊照顾凭据字段（比如「凭据留空就跳过」），是因为那会让用户**无法清除**
+  // 一个设错的密钥——界面上没有任何操作能表达「我要把它删掉」。现在的规则下，
+  // 清空输入框就等于清空该字段，语义唯一且用户可控。
+  // 掩码值不会出现在输入框里（见 ConfigField），所以「框里有字」永远等于
+  // 「用户主动填的」。
   function buildConfig(): Record<string, unknown> {
     const defs = CHANNEL_FIELDS[form.kind] ?? [];
     const out: Record<string, unknown> = {};
@@ -143,7 +142,7 @@ export default function NotifyPage() {
       }
       if (d.kind === "list") {
         out[d.key] = String(raw ?? "")
-          .split(/[\s,]+/)
+          .split(/[\s,，]+/)
           .map((s) => s.trim())
           .filter(Boolean);
         continue;
@@ -166,7 +165,7 @@ export default function NotifyPage() {
 
   async function saveForm() {
     if (!form.name.trim()) {
-      toast.error("Please enter a channel name");
+      toast.error("Please fill in channel name");
       return;
     }
     setSaving(true);
@@ -202,9 +201,9 @@ export default function NotifyPage() {
     setTesting(true);
     try {
       const r = await api.notifyTestChannel(editing.id);
-      toast.success(`Test message sent (${r.latency_ms} ms). Please check your channel.`);
+      toast.success(`Test message sent (${r.latency_ms} ms), confirm in the group`);
     } catch (e) {
-      // Backend returns the raw error from the channel provider; show it verbatim as it's the only clue for debugging config.
+      // 后端把渠道返回的原始错误如实回传，这是排查配置的唯一线索，原样展示。
       toast.error("Test failed: " + (e as Error).message, { duration: 12000 });
     } finally {
       setTesting(false);
@@ -236,7 +235,7 @@ export default function NotifyPage() {
     try {
       await api.setSettings({ notify_enabled: on });
       setMeta((m) => (m ? { ...m, enabled: on } : m));
-      toast.success(on ? "Notifications enabled" : "Notifications paused");
+      toast.success(on ? "Push enabled" : "Push paused");
     } catch (e) {
       toast.error("Operation failed: " + (e as Error).message);
     } finally {
@@ -270,19 +269,19 @@ export default function NotifyPage() {
         <div>
           <h1 className="text-xl font-semibold tracking-tight">Notifications</h1>
           <p className="text-muted-foreground text-sm">
-            Push vulnerability findings to DingTalk, Feishu, WeCom, and other channels · Configure delivery timing and filter rules per channel
+            Push found vulnerabilities to DingTalk / Feishu / WeChat Work etc. · each channel can set its own push timing and filter rules
           </p>
         </div>
         {meta && (
-          // Use a div instead of a label: Switch has its own aria-label, and wrapping it in a label
-          // wouldn't bind to a native control while making clicking the text look like it should toggle.
+          // 用 div 而不是 label：Switch 自带 aria-label，外面再套一层 label
+          // 既关联不到任何原生控件，又会让点击文字看起来应该能切换。
           <div className="flex shrink-0 items-center gap-2 text-sm">
-            <span className="text-muted-foreground">Master Switch</span>
+            <span className="text-muted-foreground">Master switch</span>
             <Switch
               checked={meta.enabled}
               disabled={globalSaving}
               onCheckedChange={toggleGlobal}
-              aria-label="Master notification switch"
+              aria-label="Push master switch"
             />
           </div>
         )}
@@ -291,14 +290,13 @@ export default function NotifyPage() {
       {meta && (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
           <StatTile label="Channels" value={`${meta.stats.channels_on} / ${meta.stats.channels}`} hint="Enabled / Total" />
-          <StatTile label="Sent Today" value={String(meta.stats.sent_today)} />
+          <StatTile label="Delivered today" value={String(meta.stats.sent_today)} />
           <StatTile label="Pending" value={String(meta.stats.pending)} />
           <StatTile label="Failed" value={String(meta.stats.failed)} tone={meta.stats.failed > 0 ? "red" : undefined} />
           <StatTile
-            label="Oldest Backlog"
+            label="Oldest backlog"
             value={formatBacklog(meta.stats.backlog_age_ms)}
-            // Backlog age is much more informative than backlog count: 3 queued items could be 3 seconds or 3 hours old.
-            hint={meta.stats.backlog_age_ms > 5 * 60_000 ? "Delivery may be stuck" : undefined}
+            hint={meta.stats.backlog_age_ms > 5 * 60_000 ? "Push may be stuck" : undefined}
             tone={meta.stats.backlog_age_ms > 5 * 60_000 ? "red" : undefined}
           />
         </div>
@@ -306,21 +304,21 @@ export default function NotifyPage() {
 
       <Card className="gap-3">
         <CardHeader>
-          <CardTitle className="text-base">Global Settings</CardTitle>
+          <CardTitle className="text-base">Global settings</CardTitle>
         </CardHeader>
         <CardContent className="grid gap-4 sm:grid-cols-2">
           <div className="grid gap-2">
-            <Label htmlFor="n-base">Callback Base URL</Label>
+            <Label htmlFor="n-base">Callback address</Label>
             <Input
               id="n-base"
-              placeholder="https://vmt-23.example.com"
+              placeholder="https://CAUTIOUSMEMORY.example.com"
               value={baseURL}
               onChange={(e) => setBaseURL(e.target.value)}
             />
-            <p className="text-muted-foreground text-xs">Base URL for the &ldquo;View Details&rdquo; button in notifications. Leave empty to omit the button.</p>
+            <p className="text-muted-foreground text-xs">Address pointed to by the "View details" button in messages. Leave blank to omit the button.</p>
           </div>
           <div className="grid gap-2">
-            <Label htmlFor="n-digest">Digest Interval (minutes)</Label>
+            <Label htmlFor="n-digest">Digest interval (minutes)</Label>
             <Input
               id="n-digest"
               type="number"
@@ -330,11 +328,11 @@ export default function NotifyPage() {
               value={digestMin}
               onChange={(e) => setDigestMin(e.target.value)}
             />
-            <p className="text-muted-foreground text-xs">Applies only to channels in &ldquo;Digest&rdquo; mode.</p>
+            <p className="text-muted-foreground text-xs">Applies only to "digest" mode channels.</p>
           </div>
           <div className="sm:col-span-2">
             <Button onClick={saveGlobal} disabled={globalSaving}>
-              Save Global Settings
+              Save global settings
             </Button>
           </div>
         </CardContent>
@@ -343,7 +341,7 @@ export default function NotifyPage() {
       <Tabs value={tab} onValueChange={(v) => setTab(v as "channels" | "deliveries")} className="flex flex-col gap-4">
         <TabsList>
           <TabsTrigger value="channels">Channels</TabsTrigger>
-          <TabsTrigger value="deliveries">Delivery History</TabsTrigger>
+          <TabsTrigger value="deliveries">Delivery records</TabsTrigger>
         </TabsList>
 
         <TabsContent value="channels">
@@ -354,7 +352,7 @@ export default function NotifyPage() {
               className="text-foreground/70 border-foreground/70 hover:bg-muted/60 hover:shadow-sm flex min-h-[130px] flex-col items-center justify-center gap-2 rounded-xl border border-dashed transition"
             >
               <PlusIcon className="size-6" />
-              <span className="text-sm">Add Channel</span>
+              <span className="text-sm">Add channel</span>
             </button>
 
             {channels.map((ch) => (
@@ -367,10 +365,10 @@ export default function NotifyPage() {
                   <div className="flex items-center gap-2">
                     <BellIcon className="text-muted-foreground size-4 shrink-0" />
                     <CardTitle className="truncate text-base">{ch.name}</CardTitle>
-                    {/* The entire card is clickable (opens editor), so these two controls must stop propagation
-                        individually; otherwise toggling/deleting would also open the editor. Attach stopPropagation
-                        directly to the controls rather than wrapping them in a div, which would create a static
-                        element that looks interactive without a role and trigger a11y warnings. */}
+                    {/* 卡片整体可点（进入编辑），所以这两个控件必须各自吞掉冒泡，
+                        否则开关/删除会顺带触发编辑。把 stopPropagation 挂在控件自己
+                        身上，而不是套一层 div：套 div 会造出一个「看起来可交互但没有
+                        角色」的静态元素，既触发 a11y 告警，语义上也说不通。 */}
                     <div className="ml-auto flex items-center gap-2">
                       <Switch
                         checked={ch.enabled}
@@ -384,8 +382,8 @@ export default function NotifyPage() {
                         aria-label="Delete"
                         onClick={(e) => {
                           e.stopPropagation();
-                          // Explicitly void the Promise: removeChannel catches and toasts on its own,
-                          // so no await is needed here (onClick is not async).
+                          // void 显式丢弃 Promise：removeChannel 自己 catch 并 toast，
+                          // 这里不需要 await（onClick 不是 async）。
                           void removeChannel(ch);
                         }}
                       >
@@ -415,21 +413,21 @@ export default function NotifyPage() {
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetContent side="right" className="w-full data-[side=right]:sm:max-w-lg">
           <SheetHeader>
-            <SheetTitle>{editing ? editing.name : "Add Notification Channel"}</SheetTitle>
+            <SheetTitle>{editing ? editing.name : "Add notification channel"}</SheetTitle>
             <SheetDescription>
               {KIND_LABEL[form.kind] ?? form.kind}
-              {defaultRate > 0 ? ` · Default rate limit: ${defaultRate}/min` : " · No rate limit"}
+              {defaultRate > 0 ? ` · Default rate limit ${defaultRate} msg/min` : " · No rate limit"}
             </SheetDescription>
           </SheetHeader>
 
           <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4">
             <div className="grid gap-4 py-4">
               <div className="grid gap-2">
-                <Label>Channel Type</Label>
+                <Label>Channel type</Label>
                 <Select
                   value={form.kind}
                   onValueChange={(v) => {
-                    // Changing channel type means switching to a different set of credential fields; do not merge old config.
+                    // 换类型等于换一套凭据字段，不能把旧配置合并进来。
                     setF({ kind: v, config: {} });
                   }}
                   disabled={!!editing}
@@ -446,26 +444,26 @@ export default function NotifyPage() {
                   </SelectContent>
                 </Select>
                 {editing && (
-                  <p className="text-muted-foreground text-xs">
-                    Channel type cannot be changed after creation — create a new channel instead.
-                  </p>
+                    <p className="text-muted-foreground text-xs">
+                      Channel type cannot be changed — changing type means changing credentials, please create a new channel.
+                    </p>
                 )}
               </div>
 
               <div className="grid gap-2">
-                <Label htmlFor="n-name">Channel Name</Label>
+                <Label htmlFor="n-name">Channel name</Label>
                 <Input
                   id="n-name"
-                  placeholder="Incident Response Group / Daily Digest Group"
+                  placeholder="Emergency response group / Daily broadcast group"
                   value={form.name}
                   onChange={(e) => setF({ name: e.target.value })}
                 />
               </div>
 
               {fields.length === 0 ? (
-                <p className="text-muted-foreground text-sm">
-                  Form fields for this channel type are not defined yet (missing CHANNEL_FIELDS entry in frontend).
-                </p>
+                  <p className="text-muted-foreground text-sm">
+                    This channel's form is not yet defined (missing CHANNEL_FIELDS entry), please complete before retrying.
+                  </p>
               ) : (
                 fields.map((d) => (
                   <ConfigField
@@ -479,41 +477,41 @@ export default function NotifyPage() {
               )}
 
               <div className="grid gap-2">
-                <Label>Delivery Mode</Label>
+                <Label>Push timing</Label>
                 <Select value={form.mode} onValueChange={(v) => setF({ mode: v as "realtime" | "digest" })}>
                   <SelectTrigger>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="realtime">Real-time · Send each finding immediately</SelectItem>
-                    <SelectItem value="digest">Digest · Batch findings by interval</SelectItem>
+                    <SelectItem value="realtime">Realtime · send each vulnerability separately</SelectItem>
+                    <SelectItem value="digest">Digest · merge into one per cycle</SelectItem>
                   </SelectContent>
                 </Select>
-                <p className="text-muted-foreground text-xs">
-                  To receive high-severity findings in real time and others as a digest, create two channels: one Real-time with High+ severity, and one Digest with Any severity.
-                </p>
+                  <p className="text-muted-foreground text-xs">
+                    Want "high severity realtime, others digest"? Create two channels: one realtime + high threshold, one digest + no level limit.
+                  </p>
               </div>
 
               <div className="grid gap-2">
-                <Label htmlFor="n-rate">Rate Limit (messages/min)</Label>
+                <Label htmlFor="n-rate">Rate limit (msg/min)</Label>
                 <Input
                   id="n-rate"
                   type="number"
                   min={0}
-                  placeholder={defaultRate > 0 ? String(defaultRate) : "0 = unlimited"}
+                  placeholder={defaultRate > 0 ? String(defaultRate) : "0 = no limit"}
                   value={form.ratePerMin}
                   onChange={(e) => setF({ ratePerMin: e.target.value })}
                 />
-                <p className="text-muted-foreground text-xs">
-                  Leave empty to use the channel default; 0 means unlimited. Exceeding the limit delays messages rather than dropping them.
-                </p>
+                  <p className="text-muted-foreground text-xs">
+                    Leave blank for channel default; 0 = no limit. Excess messages are delayed, not dropped.
+                  </p>
               </div>
 
               <div className="border-t pt-4">
-                <p className="mb-3 text-sm font-medium">Filter Rules (leave empty to match all)</p>
+                <p className="mb-3 text-sm font-medium">Filter rules (empty = no filter)</p>
                 <div className="grid gap-4">
                   <div className="grid gap-2">
-                    <Label>Minimum Severity</Label>
+                    <Label>Minimum severity</Label>
                     <Select
                       value={form.minSeverity || "all"}
                       onValueChange={(v) => setF({ minSeverity: v === "all" ? "" : v })}
@@ -531,29 +529,29 @@ export default function NotifyPage() {
                     </Select>
                   </div>
                   <div className="grid gap-2">
-                    <Label htmlFor="n-inc">Include Vulnerability Classes</Label>
+                    <Label htmlFor="n-inc">Only push these vulnerability types</Label>
                     <Textarea
                       id="n-inc"
-                      placeholder={"SQL Injection\nCommand Execution"}
+                      placeholder={"SQL injection\nCommand execution"}
                       value={form.includeText}
                       onChange={(e) => setF({ includeText: e.target.value })}
                     />
-                    <p className="text-muted-foreground text-xs">
-                      One keyword per line, case-insensitive substring match. Leave empty for all classes.
-                    </p>
+                      <p className="text-muted-foreground text-xs">
+                        One keyword per line, case-insensitive substring match. Empty = all types.
+                      </p>
                   </div>
                   <div className="grid gap-2">
-                    <Label htmlFor="n-exc">Exclude Vulnerability Classes</Label>
+                    <Label htmlFor="n-exc">Exclude these vulnerability types</Label>
                     <Textarea
                       id="n-exc"
-                      placeholder={"Information Disclosure"}
+                      placeholder={"Information disclosure"}
                       value={form.excludeText}
                       onChange={(e) => setF({ excludeText: e.target.value })}
                     />
-                    <p className="text-muted-foreground text-xs">Exclusions take precedence over inclusions if both match.</p>
+                      <p className="text-muted-foreground text-xs">Exclusion takes priority over inclusion: if both match, it is excluded.</p>
                   </div>
                   <div className="grid gap-2">
-                    <Label htmlFor="n-tasks">Restrict to Task IDs</Label>
+                    <Label htmlFor="n-tasks">Limit task IDs</Label>
                     <Input
                       id="n-tasks"
                       placeholder="1, 2, 3"
@@ -562,28 +560,28 @@ export default function NotifyPage() {
                     />
                   </div>
                   <div className="grid gap-2">
-                    <Label htmlFor="n-assets">Restrict to Asset IDs</Label>
+                    <Label htmlFor="n-assets">Limit asset IDs</Label>
                     <Input
                       id="n-assets"
                       placeholder="10, 11"
                       value={form.assetIDsText}
                       onChange={(e) => setF({ assetIDsText: e.target.value })}
                     />
-                    <p className="text-muted-foreground text-xs">Leave task/asset IDs empty for no restriction; when set, findings must match at least one specified ID.</p>
+                      <p className="text-muted-foreground text-xs">Task/asset empty = no limit; after filling, requires intersection with vulnerability.</p>
                   </div>
                   <div className="flex items-center gap-2 text-sm">
                     <Switch
                       checked={form.onStatusChange}
                       onCheckedChange={(v) => setF({ onStatusChange: v })}
-                      aria-label="Notify on status change"
+                      aria-label="Receive status change"
                     />
-                    Also notify when finding status changes (real-time mode only)
+                    Vulnerability disposal status changes also pushed (realtime mode only)
                   </div>
                 </div>
               </div>
 
               <div className="flex items-center gap-2 text-sm">
-                <Switch checked={form.enabled} onCheckedChange={(v) => setF({ enabled: v })} aria-label="Enable" />
+                <Switch checked={form.enabled} onCheckedChange={(v) => setF({ enabled: v })} aria-label="Enabled" />
                 Enable this channel
               </div>
             </div>
@@ -594,7 +592,7 @@ export default function NotifyPage() {
               </Button>
               {editing && (
                 <Button variant="outline" onClick={testChannel} disabled={testing}>
-                  <SendIcon /> Send Test Message
+                  <SendIcon /> Send test message
                 </Button>
               )}
             </div>

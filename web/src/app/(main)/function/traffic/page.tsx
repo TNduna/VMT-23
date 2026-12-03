@@ -249,13 +249,13 @@ export default function TrafficPage() {
     [hosts, hostCountSortDirection],
   );
 
-  // "Clear" for the unfiltered purge, "Delete" for the host-scoped ones — the dialog's
+  // "清空" for the unfiltered purge, "删除" for the host-scoped ones — the dialog's
   // title and its confirm button both follow from which is in play.
-  const deleteVerb = deleteMode === "all" ? "Clear" : "Delete";
+  const deleteVerb = deleteMode === "all" ? "Purge" : "Delete";
   const deleteTitle = deleteMode
     ? {
-        all: "Clear all traffic records?",
-        selected: `Delete all traffic for ${selectedHosts.length} selected target(s)?`,
+        all: "Purge all traffic records?",
+        selected: `Delete all traffic for the ${selectedHosts.length} selected targets?`,
         filter: "Delete all traffic for this target?",
       }[deleteMode]
     : "";
@@ -284,15 +284,15 @@ export default function TrafficPage() {
         if (mode === "all") {
           // Reclaimed space is the whole point of compacting an emptied index, so say so.
           const reclaimed = r.reclaimed ?? 0;
-          const freed = reclaimed > 0 ? `, freed ${fmtBytes(reclaimed)} of storage` : "";
-          toast.success(`Cleared ${r.deleted} traffic record(s)${freed}`);
+          const freed = reclaimed > 0 ? `, reclaiming ${fmtBytes(reclaimed)} storage` : "";
+          toast.success(`Purged ${r.deleted} traffic records${freed}`);
         }
         setPage(0);
         setReloadTick((t) => t + 1);
       })
       .catch((e) => {
         // Keep the confirmation open so the user can retry a failed deletion.
-        if (mode === "all") toast.error(`Clear failed: ${(e as Error).message}`);
+        if (mode === "all") toast.error(`Purge failed: ${(e as Error).message}`);
       })
       .finally(() => setDeleting(false));
   };
@@ -312,7 +312,7 @@ export default function TrafficPage() {
         if (alive) setDetail(d);
       })
       .catch(() => {
-        if (alive) setDetail({ req: "(Failed to load message)", resp: "" });
+        if (alive) setDetail({ req: "(Unable to load packet)", resp: "" });
       })
       .finally(() => {
         if (alive) setDetailLoading(false);
@@ -358,7 +358,7 @@ export default function TrafficPage() {
           </span>
           {traffic?.proxy && <span className="font-mono text-xs text-muted-foreground">{traffic.proxy}</span>}
           <span className="text-xs text-muted-foreground">
-            Total <span className="tabular-nums">{traffic?.count ?? 0}</span>
+            Total <span className="tabular-nums">{traffic?.count ?? 0}</span> records
           </span>
         </div>
       </div>
@@ -369,7 +369,7 @@ export default function TrafficPage() {
           <PopoverTrigger asChild>
             <Button variant="outline" size="sm" className="h-8">
               <ListChecksIcon className="size-3.5" />
-              {selectedHosts.length > 0 ? `Select Targets (${selectedHosts.length})` : "Select Targets…"}
+              {selectedHosts.length > 0 ? `Select targets (${selectedHosts.length})` : "Select targets…"}
             </Button>
           </PopoverTrigger>
           <PopoverContent
@@ -378,7 +378,7 @@ export default function TrafficPage() {
             collisionPadding={16}
           >
             <div className="flex items-center justify-between border-b px-3 py-2">
-              <span className="text-xs font-medium text-muted-foreground">Batch Delete by Target</span>
+              <span className="text-xs font-medium text-muted-foreground">Delete targets in batch</span>
               <div className="flex items-center gap-1">
                 {hosts.length > 0 && (
                   <Tooltip>
@@ -389,14 +389,14 @@ export default function TrafficPage() {
                         onClick={() => setHostCountSortDirection((current) => (current === "desc" ? "asc" : "desc"))}
                         aria-label={
                           hostCountSortDirection === "desc"
-                            ? "Packet count sorted descending, click to sort ascending"
-                            : "Packet count sorted ascending, click to sort descending"
+                          ? "Packet count currently descending, click to switch to ascending"
+                          : "Packet count currently ascending, click to switch to descending"
                         }
                       >
                         {hostCountSortDirection === "desc" ? <ArrowDownWideNarrowIcon /> : <ArrowUpNarrowWideIcon />}
                       </Button>
                     </TooltipTrigger>
-                    <TooltipContent>Sort by packet count ({hostCountSortDirection === "desc" ? "descending" : "ascending"})</TooltipContent>
+                    <TooltipContent>Packet count: {hostCountSortDirection === "desc" ? "descending" : "ascending"}</TooltipContent>
                   </Tooltip>
                 )}
                 {hosts.length > 0 && (
@@ -406,14 +406,14 @@ export default function TrafficPage() {
                     className="h-6 px-2 text-xs"
                     onClick={() => setSelectedHosts(allSelected ? [] : hosts.map((h) => h.host))}
                   >
-                    {allSelected ? "Deselect All" : "Select All"}
+                    {allSelected ? "Deselect all" : "Select all"}
                   </Button>
                 )}
               </div>
             </div>
             <div className="max-h-64 overflow-y-auto">
               {hosts.length === 0 ? (
-                <div className="px-3 py-6 text-center text-xs text-muted-foreground">No traffic records</div>
+                <div className="px-3 py-6 text-center text-xs text-muted-foreground">No traffic records yet</div>
               ) : (
                 sortedHosts.map((h, index) => (
                   <label
@@ -447,7 +447,7 @@ export default function TrafficPage() {
                   setPickerOpen(false);
                 }}
               >
-                Delete Selected ({selectedHosts.length})
+                Delete selected ({selectedHosts.length})
               </Button>
             </div>
           </PopoverContent>
@@ -460,24 +460,24 @@ export default function TrafficPage() {
           size="sm"
           className="h-8"
           disabled={!hostQ || deleting}
-          title={hostQ ? undefined : "Select a target on the left or enter a host first"}
+          title={hostQ ? undefined : "Select a target on the left or enter host"}
           onClick={() => setDeleteMode("filter")}
         >
           <Trash2Icon className="size-3.5" />
-          Delete Target
+          Delete this target
         </Button>
         {/* Outline rather than a second destructive button: this one ignores every
-            filter, so it must not look one mis-click away from "Delete Target". */}
+            filter, so it must not look one mis-click away from "删除该目标". */}
         <Button
           variant="outline"
           size="sm"
           className="h-8 text-destructive hover:bg-destructive/10 hover:text-destructive"
           disabled={!traffic?.count || deleting}
-          title={traffic?.count ? "Delete all traffic and compact storage" : "No traffic records"}
+          title={traffic?.count ? "Purge all traffic and reclaim storage" : "No traffic records"}
           onClick={() => setDeleteMode("all")}
         >
           <EraserIcon className="size-3.5" />
-          Clear All
+          Purge all
         </Button>
         <div className="relative max-w-sm flex-1">
           <SearchIcon className="absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -493,7 +493,7 @@ export default function TrafficPage() {
             <SelectValue placeholder="Method" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All Methods</SelectItem>
+            <SelectItem value="all">All methods</SelectItem>
             {METHODS.map((m) => (
               <SelectItem key={m} value={m}>
                 {m}
@@ -544,10 +544,10 @@ export default function TrafficPage() {
 
       {/* Advanced filters (issue #177): narrow 660k+ exchanges down to the one packet. */}
       <div className="flex flex-wrap items-center gap-2 rounded-md border bg-muted/30 px-2 py-1.5">
-        <span className="pl-1 text-xs font-medium text-muted-foreground">Advanced Filters</span>
+        <span className="pl-1 text-xs font-medium text-muted-foreground">Advanced filter</span>
         <div className="relative w-56">
           <Input
-            placeholder="Response body (keyword, >=3 chars)"
+            placeholder="Response body (keyword in body, ≥3 chars)"
             value={body}
             onChange={(e) => setBody(e.target.value)}
             className="h-8"
@@ -563,10 +563,10 @@ export default function TrafficPage() {
         </div>
         <Select value={statusFilter} onValueChange={setStatusFilter}>
           <SelectTrigger size="sm" className="w-28">
-            <SelectValue placeholder="Status Code" />
+            <SelectValue placeholder="Status code" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All Status Codes</SelectItem>
+            <SelectItem value="all">All status codes</SelectItem>
             {STATUS_BUCKETS.map((s) => (
               <SelectItem key={s} value={s}>
                 {s}
@@ -575,7 +575,7 @@ export default function TrafficPage() {
           </SelectContent>
         </Select>
         <div className="flex items-center gap-1 text-xs text-muted-foreground">
-          <span>Response Length</span>
+          <span>Response length</span>
           <Input
             type="number"
             min={0}
@@ -597,19 +597,19 @@ export default function TrafficPage() {
         {hasAdvancedFilter ? (
           <Button variant="ghost" size="sm" className="h-8" onClick={resetAdvancedFilters}>
             <FilterXIcon className="size-3.5" />
-            Clear Filters
+            Clear filter
           </Button>
         ) : null}
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-sm text-muted-foreground">{selectedFlows.size} traffic record(s) selected</span>
+        <span className="text-sm text-muted-foreground">{selectedFlows.size} traffic records selected</span>
         <Button variant="outline" size="sm" disabled={selectedFlows.size === 0} onClick={() => setLinking(true)}>
-          Link to Finding
+          Link to finding
         </Button>
         {selectedFlows.size > 0 ? (
           <Button variant="ghost" size="sm" onClick={() => setSelectedFlows(new Set())}>
-            Clear Selection
+            Clear selection
           </Button>
         ) : null}
       </div>
@@ -649,7 +649,7 @@ export default function TrafficPage() {
                   <TableHead>URL</TableHead>
                   <SortableHead
                     field="status"
-                    label="Status"
+                    label="Status code"
                     activeField={sort.field}
                     direction={sort.direction}
                     onSort={toggleSort}
@@ -658,7 +658,7 @@ export default function TrafficPage() {
                   <TableHead className="w-36">content-type</TableHead>
                   <SortableHead
                     field="resp_len"
-                    label="Length"
+                    label="Response length"
                     activeField={sort.field}
                     direction={sort.direction}
                     onSort={toggleSort}
@@ -750,7 +750,7 @@ export default function TrafficPage() {
                   {detailLoading ? (
                     <div className="flex items-center gap-2 p-5 text-xs text-muted-foreground">
                       <Loader2Icon className="size-3.5 animate-spin" />
-                      Loading message…
+                      Loading packet…
                     </div>
                   ) : (
                     <HttpCodeBlock raw={requestWithHost(detail?.req ?? "", selected)} />
@@ -760,7 +760,7 @@ export default function TrafficPage() {
                   {detailLoading ? (
                     <div className="flex items-center gap-2 p-5 text-xs text-muted-foreground">
                       <Loader2Icon className="size-3.5 animate-spin" />
-                      Loading message…
+                      Loading packet…
                     </div>
                   ) : (
                     <HttpCodeBlock raw={detail?.resp ?? ""} />
@@ -784,27 +784,27 @@ export default function TrafficPage() {
             <AlertDialogDescription>
               {deleteMode === "all" && (
                 <>
-                  This will permanently delete all <span className="font-semibold tabular-nums">{traffic?.count ?? 0}</span>{" "}
-                  traffic records (including raw requests and responses), ignoring current filters. This action cannot be undone. Traffic evidence linked to findings is stored separately and will not be affected.
+                  Will permanently delete all <span className="font-semibold tabular-nums">{traffic?.count ?? 0}</span>{" "}
+                  traffic records (including request/response bodies), ignoring current filter conditions. This operation cannot be undone. Traffic evidence bound to findings is stored in a separate evidence store and is not affected.
                   <br />
                   <span className="text-muted-foreground">
-                    Clearing will also compact storage and reclaim disk space used by indexes; traffic recording will briefly pause during compaction.
+                    Purging will also compact storage, returning index disk space to the system; traffic recording will be briefly paused during this time.
                   </span>
                 </>
               )}
               {deleteMode === "selected" && (
                 <>
-                  This will permanently delete all traffic records (including raw requests and responses) for <span className="font-semibold tabular-nums">{selectedHosts.length}</span> target(s) (
+                  Will permanently delete <span className="font-semibold tabular-nums">{selectedHosts.length}</span> targets (
                   <span className="font-mono">
                     {selectedHosts.slice(0, 3).join(", ")}
                     {selectedHosts.length > 3 ? "…" : ""}
                   </span>
-                  ). This action cannot be undone.
+                  ) all traffic records (including request/response bodies). This operation cannot be undone.
                 </>
               )}
               {deleteMode === "filter" && (
                 <>
-                  This will permanently delete all traffic records (including raw requests and responses) where host contains <span className="font-mono font-semibold">{hostQ}</span>. This action cannot be undone.
+                  Will permanently delete all traffic records (including request/response bodies) for hosts containing <span className="font-mono font-semibold">{hostQ}</span>{" "}. This operation cannot be undone.
                 </>
               )}
             </AlertDialogDescription>
@@ -819,7 +819,7 @@ export default function TrafficPage() {
               disabled={deleting}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
-              {deleting ? `${deleteVerb === "Clear" ? "Clearing" : "Deleting"}…` : `Confirm ${deleteVerb}`}
+              {deleting ? `${deleteVerb}ing…` : `Confirm ${deleteVerb}`}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

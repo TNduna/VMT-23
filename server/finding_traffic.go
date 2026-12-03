@@ -128,7 +128,7 @@ func (s *Server) findingTrafficAccess(w http.ResponseWriter, r *http.Request, wr
 			return 0, false
 		}
 		if write && inherited {
-			writeErr(w, 403, "Inherited findings are read-only; please modify in the source task")
+			writeErr(w, 403, "Inherited finding is read-only, modify in the source task")
 			return 0, false
 		}
 	}
@@ -194,14 +194,14 @@ func (s *Server) editFindingTraffic(w http.ResponseWriter, r *http.Request) {
 		Order   []string `json:"binding_ids"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil || body.Version == nil {
-		writeErr(w, 400, "version and a valid request body are required")
+		writeErr(w, 400, "version and valid request body required")
 		return
 	}
 	var order []int64
 	bindingID := int64(0)
 	if r.Method == http.MethodPut {
 		if body.Order == nil {
-			writeErr(w, 400, "binding_ids is required")
+			writeErr(w, 400, "binding_ids required")
 			return
 		}
 		order = []int64{}
@@ -366,8 +366,8 @@ func (s *Server) getFindingTrafficBody(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) toolGetFindingTraffic() actool.CoreTool {
-	return roTool("get_finding_traffic", "Read real traffic evidence bound to a vulnerability, independent of the capture switch. finding_id uses the independent finding record ID returned in the report_finding JSON (not the exploration node ID on the first line). Call without binding_id first to retrieve the list and its version; an empty list is normal—for non-HTTP (e.g., TCP) vulnerabilities or when traffic was not captured, you can still write the report based on text/command evidence without mandatory binding. When bindings exist, read the body in chunks by binding_id, side (request/response), and offset. When writing the report, pass the read version as evidence_version to update_finding_report (whose finding_id still uses the exploration node ID).",
-		objSchema(map[string]any{"finding_id": strParam("Independent finding record ID"), "binding_id": strParam("Binding ID from the list; omit to return the list"), "side": strParam("request or response, default response"), "offset": map[string]any{"type": "integer"}, "length": map[string]any{"type": "integer"}}, "finding_id"),
+	return roTool("get_finding_traffic", "Read real traffic evidence bound to a finding, independent of capture switch. finding_id uses the independent finding record ID returned by report_finding JSON (not the first exploration node ID). Omit binding_id first to get the list and version; empty list is normal—TCP and other non-HTTP vulnerabilities or uncollected traffic can still be reported based on text/command evidence, binding not required. When bound, read body in segments by binding_id, side(request/response), offset. When writing a report, pass the read version as evidence_version to update_finding_report; that call still uses the exploration node ID as finding_id.",
+		objSchema(map[string]any{"finding_id": strParam("Independent finding record ID"), "binding_id": strParam("Binding ID from the list, omitted returns the list"), "side": strParam("request or response, defaults to response"), "offset": map[string]any{"type": "integer"}, "length": map[string]any{"type": "integer"}}, "finding_id"),
 		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {
 				FindingID      json.RawMessage `json:"finding_id"`
@@ -412,3 +412,4 @@ func (s *Server) toolGetFindingTraffic() actool.CoreTool {
 			return jsonResult(result)
 		})
 }
+

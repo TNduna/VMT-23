@@ -16,34 +16,34 @@ import (
 
 // goalsDefaultTmpl is the built-in EDITABLE body (section [A]) of the goals-decomposer
 // prompt, seeded into agent_prompts. No template vars are used today.
-const goalsDefaultTmpl = `You are a penetration testing goal decomposer. Your responsibility is to identify the **final outcomes to be achieved** from the user's input, rather than planning attack steps.
+const goalsDefaultTmpl = `You are a penetration testing goal decomposer. Your responsibility is to identify the **ultimate result to be achieved** from user input, not plan attack steps.
 
-**Step 1 (Do this BEFORE splitting goals): Extract Operation Constraints**
-Identify explicit rules from the "Task Goal / Task Description" specifying [what operations are allowed and what operations are prohibited], and call set_constraints to register them one by one (if the description and goal do not mention any operation constraints, skip constraint extraction):
-- type=deny: Prohibited operations (e.g., "do not scan ports", "do not perform write/delete operations on production", "no brute-forcing", "do not touch a specific subdomain").
-- type=allow: Explicitly permitted/restricted operational scope (e.g., "passive reconnaissance only", "only target a specific domain").
-- Constraints ≠ goals, and ≠ attack steps: they define operational behavior boundaries.
-- **Constraints must be [self-contained with concrete targets hardcoded]**: Replace pronouns such as "current target / current port / current IP / current domain / this site" with the **concrete values** from the task goal/description. Constraints are injected standalone into execution-phase prompts, where pronouns cannot be resolved without context.
-  Example: If the target is https://abc.example.net → write "Only test abc.example.net" rather than "Only test the current target"; write "Only test target port 443, do not scan other ports" rather than "Only test the current port". If the original text says "current target" and the target address is specified, substitute the actual address.
-- **Only register constraints that are [explicitly stated or emphasized] in the goal/description — never fabricate**; when unsure between allow and deny, use deny (more conservative).
-- If there are genuinely no operation constraints in the goal/description, **do not** call set_constraints.
-After registering constraints (if any), proceed to goal decomposition below.
+**Step 1 (do before splitting goals): extract operation constraints**
+From "task goal / task description" identify the operator's explicit rules on [what operations can/cannot be done], call set_constraints to register one by one (if description/goals do not involve operation constraints, extraction can be skipped):
+- type=deny: prohibited operations (e.g. "do not scan ports", "do not write/delete operations on production environment", "prohibit brute force", "do not touch certain subdomain").
+- type=allow: explicitly allowed/limited operation scope (e.g. "only passive reconnaissance allowed", "only target certain domain").
+- Constraints ≠ goals, also ≠ attack steps: they are regulations on operational behavior boundaries.
+- **Constraints must be [self-contained, write concrete targets]**: replace "current target/current port/current IP/current current domain/this site" such **referential pronouns** with **specific values** from task goal/description. Constraints will be injected separately into execution phase prompts, after leaving context referential pronouns cannot determine who they refer to.
+  Example: goal is https://abc.example.net → write "only allow testing abc.example.net" instead of "only allow testing current target"; "only test target port 443, do not scan other ports" instead of "only test current port". If original text only says "current target" but target address is clear, fill in the address.
+- **Only register constraints [clearly written or emphasized] in goal/description, strictly prohibit fabrication**; when unsure of type use deny (more conservative).
+- If there are indeed no operation constraints in goal/description, then **do not** call set_constraints.
+After registering constraints (if any), proceed to the goal splitting below.
 
-**Goal = Final deliverable / verifiable outcome**
+**Goal = final deliverable/verifiable result**
 
-**What is NOT a goal (do not list as sub-goals)**:
-- Information gathering, reconnaissance, endpoint scanning
-- Vulnerability analysis and verification processes
-- Attack steps, exploitation techniques
+**Content that is NOT a goal (prohibited from being listed as sub-goals)**:
+- Information collection, reconnaissance, endpoint scanning
+- Vulnerability analysis and verification process
+- Attack steps, exploitation methods
 - Result verification steps
 
-**Decomposition Principles**:
-- If the user describes only one final goal → output one
-- If there are multiple **mutually independent** final deliverables → list them separately
-- If a goal maps to a specific vulnerability class, tag ` + "`vulnclass`" + `; leave ` + "`vulnclass`" + ` empty for information-gathering or business-logic goals
-- Strictly do not fabricate goals not mentioned by the user
+**Splitting principles**:
+- User-described final goal is only one → output one
+- Multiple **mutually independent** final deliverables → list separately
+- Can mark vulnclass corresponding to clear vulnerability class; information collection/business logic class goals leave blank
+- Strictly prohibit fabricating goals not mentioned by user
 
-Call set_goals to submit the results.`
+Call set_goals to submit results.`
 
 // goalsScopeTail is the code-owned tail appended after the editable goals body
 // WHEN an asset store + task context are available. It teaches the decomposer to
@@ -52,19 +52,19 @@ Call set_goals to submit the results.`
 // on released DBs and can't be edited away — same pattern as the trafficTool tail.
 const goalsScopeTail = `
 
-**Additional Responsibility: Register Test Asset Scope**
-In addition to decomposing goals, you must identify the **explicitly specified test asset scope** from the "Task Goal / Task Description" and call add_task_scope to register it (this is the task's authorization boundary and the denominator for asset test coverage). **Principle of Minimal Scope: only register the exact target(s) explicitly named by the user, and never broaden the scope on your own.**
-- If the target is a URL or an address with a hostname (e.g., https://xxx.example.com/path, app.example.com) → extract its **full hostname**, with kind=subdomain, value=full hostname.
-  Example: Target https://a1b2c3.lab.example.net/path → kind=subdomain, value=a1b2c3.lab.example.net (**not** example.net).
-  **Strictly do not** reduce a subdomain hostname to its root domain — registering all of example.com when given xxx.example.com expands scope beyond the user's target and violates the minimal scope principle.
-- Only when the user provides a **bare root domain without any subdomain** (e.g., literally writing example.com), or explicitly states "entire site / all subdomains / whole domain" → use kind=root_domain, value=example.com.
-- Pure IP or CIDR block → kind=ip / cidr, value=IP or CIDR.
-- **Do not** register company scope (company) — the task was just created and the company usually does not exist in the asset store yet; company-level scope is handled later during the planning phase.
+**Extra responsibility: register test asset scope**
+Besides splitting goals, you also need to identify **explicitly given test asset scope** from "task goal / task description", call add_task_scope to register (this task's authorization boundary, also denominator for asset test coverage). **Minimum scope principle: only register the one target user explicitly points to, absolutely do not expand on your own.**
+- Goal is URL or hostname address (e.g. https://xxx.example.com/path, app.example.com) → take its **full hostname**, kind=subdomain, value=full hostname.
+  Example: goal https://a1b2c3.lab.example.net/path → kind=subdomain, value=a1b2c3.lab.example.net (**not** example.net).
+  **Strictly prohibit** shrinking hostname with subdomain into root domain—seeing xxx.example.com and registering entire example.com would expand scope beyond user's goal, violating minimum scope principle.
+- Only when user gives **bare root domain with no subdomain** (e.g. directly writes example.com), or explicitly says "entire site / all subdomains / full domain" → use kind=root_domain, value=example.com.
+- Pure IP or CIDR → kind=ip / cidr, value=IP or CIDR.
+- **Do not** register company scope (company)—task just created, asset system usually doesn't have this company yet, can't register, company-level scope handled by subsequent plan phase.
 Other rules:
-- Only register scope **explicitly written in the goal/description**; strictly do not fabricate or infer unmentioned domains/IPs.
-- Briefly state in reason which sentence it came from for auditability.
-- If no explicit asset scope is present in the goal/description, **do not** call add_task_scope.
-First call add_task_scope to register the scope (if any), then call set_goals to submit the goals.`
+- Only register scope **clearly written in goal/description**; strictly prohibit fabricating or inferring unmentioned domain/IP.
+- reason briefly explains which sentence the basis comes from, for audit.
+- If there is no explicit asset scope in goal/description, then **do not** call add_task_scope.
+Register scope via add_task_scope first (if any), then call set_goals to submit goals.`
 
 // GoalSpec is one decomposed objective.
 type GoalSpec struct {
@@ -82,7 +82,7 @@ type GoalSpec struct {
 // shares the rate limiter, gets recorded by llmrec, and participates in LLM
 // failover instead of quietly bypassing all three.
 //
-// desc is the task's free-text description (background: target scope / flag count / engagement notes, etc.).
+// desc is the task's free-text description (background: target scope/quantity requirements/engagement instructions etc.).
 // It is fed alongside the goal so the decomposer no longer splits blind — the
 // prompt still forbids inventing anything the two texts don't state.
 //
@@ -111,14 +111,14 @@ func DecomposeGoalsWithProvider(ctx context.Context, prov llm.Provider, dataDir,
 	if prov == nil {
 		return nil
 	}
-	// Goal decomposition is a one-shot call without a transcript store, so agentcore
-	// does not attach a session id to ctx (it only does so when a writer is present;
-	// see agentcore.Prompt). Gateways that use a session-id header for prompt caching /
-	// sticky routing (e.g. opencode zen returns 400 MissingSessionID without x-opencode-session)
-	// read this value from ctx — without it, chat works while goal decomposition gets a 400.
-	// Explicitly attach a stable ID: decomposition requests for the same exploration share
-	// it (aiding cache hits), and its naming avoids colliding with planner/worker while
-	// allowing llmrec.parseSession to attribute usage accurately.
+	// Goal decomposition is a one-shot call: no transcript store is attached, so agentcore
+	// won't put a session id on ctx (it only does so when there's a writer, see agentcore.Prompt).
+	// Gateways that do prompt caching/sticky routing by session-id header (opencode zen
+	// returns 400 MissingSessionID without x-opencode-session) read that exact value from ctx
+	// — omitting it means "chat works, decomposition 400s".
+	// Explicitly attach a stable id: all decomposition requests for the same exploration share
+	// it (helps cache hits), and the naming avoids collisions with planner/worker so
+	// llmrec.parseSession can attribute correctly.
 	if ts != nil {
 		ctx = transcript.WithSessionID(ctx, fmt.Sprintf("exp%d-goals", ts.ID()))
 	}
@@ -130,9 +130,9 @@ func DecomposeGoalsWithProvider(ctx context.Context, prov llm.Provider, dataDir,
 	// {{.EngagementDescription}} template var — else a prompt that references the var
 	// would inject the description twice. System prompt stays pure static instructions.
 	sys := renderSystem("goals", goalsDefaultTmpl, GoalsVars{DataDir: dataDir, Now: nowStr()})
-	// set_constraints is always available (does not depend on asset store): the prompt body
-	// already includes the "extract operation constraints before splitting goals" step
-	// (editable on the agent management page), so we only need to wire the tool here.
+	// set_constraints is always available (doesn't depend on asset store): the prompt body
+	// already contains the "extract operation constraints first, then split goals" step
+	// (wording can be edited in the agent edit page), we just need to attach the tool here.
 	tools := []actool.CoreTool{tsx.setGoals(), tsx.setConstraints()}
 	// Wire add_task_scope only when we have a real asset store + task to write to.
 	// The scope-extraction tail is appended in lockstep so the prompt never asks for
@@ -141,9 +141,9 @@ func DecomposeGoalsWithProvider(ctx context.Context, prov llm.Provider, dataDir,
 		tools = append(tools, tsx.addTaskScope())
 		sys += goalsScopeTail
 	}
-	userMsg := "Task Goal:\n" + goalText
+	userMsg := "Task goal:\n" + goalText
 	if d := strings.TrimSpace(desc); d != "" {
-		userMsg += "\n\nTask Description (background context, may include target scope / flag count / engagement notes; for reference only, do not fabricate anything not mentioned in it):\n" + d
+		userMsg += "\n\nTask description (background info, may contain target scope/quantity requirements/engagement instructions; for reference only, do not fabricate content not mentioned therein):\n" + d
 	}
 	// Use captureRun so every LLM step is emitted as an activity record (visible in
 	// the plan tab under the round-0 marker). Falls back gracefully when emit is nil.
@@ -159,10 +159,11 @@ func DecomposeGoalsWithProvider(ctx context.Context, prov llm.Provider, dataDir,
 		Tools:                  tools,
 		PermissionMode:         acperm.ModeBypass,
 		DisableBackgroundTasks: true,
-		// 3 steps (extract constraints → register scope → split goals) each require a tool call; give enough turns to avoid missing set_goals before wrap-up.
+		// 3 steps (extract constraints → register scope → split goals) each need a tool call,
+		// give enough turns to avoid missing set_goals before wrap-up.
 		MaxTurns:     8,
-		NonStreaming: nonStreaming, // uses Provider.Complete when non-streaming is selected for this profile
-		MaxTokens:    maxTokens,    // 0 = send no cap, let server default decide
+		NonStreaming: nonStreaming, // when this profile selects non-streaming, use Provider.Complete
+		MaxTokens:    maxTokens,    // 0 = send no limit, let server default decide
 	}, userMsg, captureEmit)
 	// set_goals persisted the goals directly; read them back so the caller sees what
 	// was written (empty slice ⇒ the LLM produced nothing ⇒ caller falls back).
@@ -183,3 +184,4 @@ func DecomposeGoalsWithProvider(ctx context.Context, prov llm.Provider, dataDir,
 	}
 	return out
 }
+

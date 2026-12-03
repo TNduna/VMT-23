@@ -13,18 +13,18 @@ import (
 	"github.com/TNduna/VMT-23/mcphttp"
 )
 
-// 资产同步（ScopeSentry 数据源）。
+// Asset synchronization (ScopeSentry data source).
 //
-// ScopeSentry 是一个 ASM 资产测绘平台，通过其 MCP 接口按【项目】/【任务】两个维度
-// 拉取子域名、Web 应用、服务等资产，mapped to VMT-23 company + asset model。数据源本身是
-// 一个名为 "ScopeSentry" 的 http 传输 MCP 行（url + X-API-Key 头保存在 mcp_servers）。
+// ScopeSentry is an ASM asset mapping platform. Through its MCP interface, it fetches assets such as subdomains, Web applications, and services across two dimensions, 【projects】/【tasks】,
+// and maps them to VMT-23's company + asset model. The data source itself is
+// An HTTP transport MCP entry named "ScopeSentry" (url + X-API-Key header stored in mcp_servers).
 //
-// 与 agent 工具层不同，这里用 mcphttp.Client.Call 直接调用 MCP 工具、拿原始 JSON，
-// 不触发 AskUser 权限弹窗（后台批量同步）。
+// Unlike the agent tool layer, this directly calls MCP tools via mcphttp.Client.Call to get raw JSON,
+// without triggering the AskUser permission prompt (background batch sync).
 
 const (
 	scopeSentryMCPName = "ScopeSentry"
-	syncMaxPerType     = 5000 // 单目标单类型的入库保护上限
+	syncMaxPerType     = 5000 // Single-target, single-type ingestion protection limit
 	syncDefaultPage    = 100
 )
 
@@ -50,10 +50,10 @@ func (s *Server) scopeSentryClient(ctx context.Context) (*mcphttp.Client, error)
 		return nil, err
 	}
 	if m == nil {
-		return nil, fmt.Errorf("Data source %s does not exist; please create it first", scopeSentryMCPName)
+		return nil, fmt.Errorf("Source %s does not exist; create it first", scopeSentryMCPName)
 	}
 	if m.URL == "" {
-		return nil, fmt.Errorf("Data source %s has no URL configured; please configure it first", scopeSentryMCPName)
+		return nil, fmt.Errorf("Source %s has no URL configured; configure it first", scopeSentryMCPName)
 	}
 	return mcphttp.New(ctx, m.Name, m.URL, jsonStrMap(m.Env), m.Insecure)
 }
@@ -271,7 +271,7 @@ func (s *Server) syncSSRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Dimension != "project" && req.Dimension != "task" {
-		writeErr(w, 400, "dimension must be 'project' or 'task'")
+		writeErr(w, 400, "dimension must be project or task")
 		return
 	}
 	if len(req.Targets) == 0 {
@@ -308,11 +308,11 @@ func (s *Server) syncSSRun(w http.ResponseWriter, r *http.Request) {
 			if req.CreateCompany {
 				name, roots, perr := s.ssProjectMeta(ctx, cl, target)
 				if perr != nil {
-					warnings = append(warnings, fmt.Sprintf("Failed to fetch details for project %s: %v", target, perr))
+					warnings = append(warnings, fmt.Sprintf("Could not fetch details for project %s: %v", target, perr))
 				} else if name != "" {
 					cid, cerr := cs.UpsertByName(name)
 					if cerr != nil {
-						warnings = append(warnings, fmt.Sprintf("Failed to create company %s: %v", name, cerr))
+						warnings = append(warnings, fmt.Sprintf("Could not create company %s: %v", name, cerr))
 					} else {
 						companies = append(companies, name)
 						madeCompany = true
@@ -329,16 +329,16 @@ func (s *Server) syncSSRun(w http.ResponseWriter, r *http.Request) {
 		for _, at := range req.AssetTypes {
 			ssType, ok := map[string]string{"subdomain": "subdomain", "service": "asset", "app": "app"}[at]
 			if !ok {
-				warnings = append(warnings, "Unknown asset type, skipped: "+at)
+				warnings = append(warnings, "Unknown asset type; skipped: "+at)
 				continue
 			}
 			items, truncated, ferr := s.ssPageAll(ctx, cl, ssType, filter, pageSize)
 			if ferr != nil {
-				errs = append(errs, fmt.Sprintf("Failed to fetch %s(%s): %v", at, target, ferr))
+				errs = append(errs, fmt.Sprintf("%s(%s) fetch failed: %v", at, target, ferr))
 				continue
 			}
 			if truncated {
-				warnings = append(warnings, fmt.Sprintf("%s(%s) reached limit of %d items and was truncated", at, target, syncMaxPerType))
+				warnings = append(warnings, fmt.Sprintf("%s(%s) reached the %d-item limit; truncated", at, target, syncMaxPerType))
 			}
 			for _, raw := range items {
 				if e := s.ssIngest(as, at, raw, synced); e != "" {
@@ -431,7 +431,7 @@ func (s *Server) ssIngest(as *db.AssetStore, assetType string, raw json.RawMessa
 			IP    []string `json:"ip"`
 		}
 		if err := json.Unmarshal(raw, &it); err != nil {
-			return "subdomain parse failed: " + err.Error()
+			return "subdomain parsing failed: " + err.Error()
 		}
 		if it.Host == "" {
 			return ""
@@ -455,7 +455,7 @@ func (s *Server) ssIngest(as *db.AssetStore, assetType string, raw json.RawMessa
 			ICP         string `json:"icp"`
 		}
 		if err := json.Unmarshal(raw, &it); err != nil {
-			return "app parse failed: " + err.Error()
+			return "app parsing failed: " + err.Error()
 		}
 		if it.Name == "" {
 			return ""
@@ -477,7 +477,7 @@ func (s *Server) ssIngest(as *db.AssetStore, assetType string, raw json.RawMessa
 			Icon     string   `json:"icon"`
 		}
 		if err := json.Unmarshal(raw, &it); err != nil {
-			return "service parse failed: " + err.Error()
+			return "service parsing failed: " + err.Error()
 		}
 		if it.Service == "http" || it.URL != "" {
 			if it.URL == "" {
@@ -511,3 +511,4 @@ func queryInt(r *http.Request, key string, def int) int {
 	}
 	return def
 }
+

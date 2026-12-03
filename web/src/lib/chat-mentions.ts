@@ -1,5 +1,5 @@
 export const mentionKinds = [
-  { kind: "finding", label: "Finding", alias: "finding" },
+  { kind: "finding", label: "Vulnerability", alias: "finding" },
   { kind: "asset", label: "Asset", alias: "asset" },
   { kind: "company", label: "Company", alias: "company" },
   { kind: "endpoint", label: "Endpoint", alias: "api" },
@@ -52,7 +52,7 @@ export function mentionToken(item: ChatMention) {
 }
 
 export function selectedMentions(value: string) {
-  return [...value.matchAll(/@\[(Finding|Asset|Company|Endpoint|IP|App|Domain|Subdomain|Service)#([0-9]+)(?: ([^\]\r\n]*))?\]/g)].map(
+  return [...value.matchAll(/@\[(Vulnerability|Asset|Company|Endpoint|IP|App|Domain|Subdomain|Service)#([0-9]+)(?: ([^\]\r\n]*))?\]/g)].map(
     (match) => ({
       token: match[0],
       label: `${match[1]} #${match[2]}${match[3] ? ` · ${match[3]}` : ""}`,

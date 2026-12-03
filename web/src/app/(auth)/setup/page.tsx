@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 
 import { useRouter } from "next/navigation";
 
+import { useTranslation } from "react-i18next";
+
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -11,14 +13,15 @@ import { api } from "@/lib/api";
 import { auth } from "@/lib/auth";
 
 export default function SetupPage() {
+  const { t } = useTranslation();
   const router = useRouter();
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [checking, setChecking] = useState(true);
-  // Do not default to "uninitialized" when the initialization status cannot be verified — doing so would
-  // expose the setup form on an instance that already has a password set, letting a user overwrite it. Disable setup instead.
+  // 查不到初始化状态时不能默认当成"未初始化"——那样会把初始化表单摆给一个
+  // 其实已经设过密码的实例，用户照着填就会覆盖掉原密码。此时关闭入口。
   const [unavailable, setUnavailable] = useState(false);
 
   useEffect(() => {
@@ -28,20 +31,20 @@ export default function SetupPage() {
         if (initialized) router.replace("/login");
       })
       .catch((err) => {
-        setError(err instanceof Error ? err.message : "Unable to connect to backend service");
+        setError(err instanceof Error ? err.message : t("auth.setup.connection_failed"));
         setUnavailable(true);
       })
       .finally(() => setChecking(false));
-  }, [router]);
+  }, [router, t]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (password !== confirm) {
-      setError("Passwords do not match");
+      setError(t("auth.setup.password_mismatch"));
       return;
     }
     if (password.length < 8) {
-      setError("Password must be at least 8 characters");
+      setError(t("auth.setup.password_too_short"));
       return;
     }
     setLoading(true);
@@ -51,7 +54,7 @@ export default function SetupPage() {
       auth.setToken(token);
       router.replace("/function/tasks");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Initialization failed");
+      setError(err instanceof Error ? err.message : t("auth.setup.initialization_failed"));
     } finally {
       setLoading(false);
     }
@@ -68,7 +71,7 @@ export default function SetupPage() {
           <div className="absolute size-60 rounded-full border border-primary-foreground/15" />
           <div className="absolute size-40 rounded-full border border-primary-foreground/20" />
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/logo.png" alt="VMT-23" width={160} height={160} className="relative brightness-0 invert" />
+          <img src="/logo.png" alt="CAUTIOUSMEMORY" width={160} height={160} className="relative brightness-0 invert" />
         </div>
       </div>
 
@@ -76,48 +79,48 @@ export default function SetupPage() {
       <div className="flex w-full items-center justify-center bg-background p-8 lg:w-2/3">
         <div className="w-full max-w-md space-y-10 py-24 lg:py-32">
           <div className="space-y-4 text-center">
-            <h2 className="text-2xl font-medium tracking-tight">{unavailable ? "Unable to Verify Setup Status" : "Initialize Password"}</h2>
+            <h2 className="font-medium text-2xl tracking-tight">
+              {unavailable ? t("auth.setup.status_unavailable_title") : t("auth.setup.title")}
+            </h2>
             <p className="mx-auto max-w-xl text-muted-foreground">
-              {unavailable
-                ? "The backend or database is temporarily unavailable. To prevent overwriting an existing password on this instance, initial setup has been temporarily disabled — please restore the service and try again."
-                : "Welcome to VMT-23. Please set a login password for your account (at least 8 characters)."}
+              {unavailable ? t("auth.setup.status_unavailable_desc") : t("auth.setup.description")}
             </p>
           </div>
           {unavailable ? (
             <div className="flex flex-col gap-4">
-              {error && <p className="text-center text-sm text-destructive">{error}</p>}
+              {error && <p className="text-center text-destructive text-sm">{error}</p>}
               <Button type="button" className="w-full" onClick={() => window.location.reload()}>
-                Retry
+                {t("auth.setup.retry")}
               </Button>
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="flex flex-col gap-4">
               <div className="space-y-1.5">
-                <Label htmlFor="password">New Password</Label>
+                <Label htmlFor="password">{t("auth.setup.new_password")}</Label>
                 <Input
                   id="password"
                   type="password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="At least 8 characters"
+                  placeholder={t("auth.setup.min_password_placeholder")}
                   autoFocus
                   autoComplete="new-password"
                 />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="confirm">Confirm Password</Label>
+                <Label htmlFor="confirm">{t("auth.setup.confirm_password")}</Label>
                 <Input
                   id="confirm"
                   type="password"
                   value={confirm}
                   onChange={(e) => setConfirm(e.target.value)}
-                  placeholder="Re-enter password"
+                  placeholder={t("auth.setup.confirm_placeholder")}
                   autoComplete="new-password"
                 />
               </div>
-              {error && <p className="text-sm text-destructive">{error}</p>}
+              {error && <p className="text-destructive text-sm">{error}</p>}
               <Button type="submit" className="w-full" disabled={loading || !password || !confirm}>
-                {loading ? "Saving..." : "Set Password & Sign In"}
+                {loading ? t("auth.setup.saving") : t("auth.setup.submit")}
               </Button>
             </form>
           )}

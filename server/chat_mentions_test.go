@@ -19,23 +19,23 @@ import (
 )
 
 func TestChatMentionParsing(t *testing.T) {
-	refs, err := parseChatMentions("Analyze @[finding#12 same name] and @[endpoint#34 GET /api] @[finding#12 duplicate] user@example.com @finding")
+	refs, err := parseChatMentions("Analyze @[Vulnerability#12 SameName] and @[Endpoint#34 GET /api] @[Vulnerability#12 Duplicate] user@example.com @Vulnerability")
 	if err != nil || len(refs) != 2 || refs[0].Kind != "finding" || refs[1].ID != 34 {
 		t.Fatalf("refs=%+v err=%v", refs, err)
 	}
-	for _, msg := range []string{"@[finding#0]", "@[finding#999999999999999999999999]"} {
+	for _, msg := range []string{"@[Vulnerability#0]", "@[Vulnerability#999999999999999999999999]"} {
 		if _, err := parseChatMentions(msg); err == nil {
 			t.Fatalf("accepted %q", msg)
 		}
 	}
 	var msg strings.Builder
 	for i := 1; i <= 11; i++ {
-		fmt.Fprintf(&msg, "@[asset#%d] ", i)
+		fmt.Fprintf(&msg, "@[Asset#%d] ", i)
 	}
 	if _, err := parseChatMentions(msg.String()); err == nil {
 		t.Fatal("accepted more than 10 references")
 	}
-	if actual, err := composeChatMentionMessage(nil, "Plain message user@example.com @finding"); err != nil || actual != "Plain message user@example.com @finding" {
+	if actual, err := composeChatMentionMessage(nil, "Plain message user@example.com @Vulnerability"); err != nil || actual != "Plain message user@example.com @Vulnerability" {
 		t.Fatalf("plain chat changed: %s %v", actual, err)
 	}
 }
@@ -147,7 +147,7 @@ func TestChatMentionWorkerReceivesServerDetails(t *testing.T) {
 	requests := make(chan llm.CompletionRequest, 10)
 	worker := agent.NewWorker(retestProvider{complete: func(_ context.Context, req llm.CompletionRequest) (llm.Message, string, llm.Usage, error) {
 		requests <- req
-		return llm.Message{Role: llm.RoleAssistant, Content: []llm.ContentBlock{llm.TextBlock("References read")}}, "end_turn", llm.Usage{}, nil
+		return llm.Message{Role: llm.RoleAssistant, Content: []llm.ContentBlock{llm.TextBlock("Reference read")}}, "end_turn", llm.Usage{}, nil
 	}}, "test", m.dir, nil, 10000, 1)
 	worker.SetNonStreaming(func() bool { return true })
 	s.engine.SetAuthoritativeAgentResolver(func(*Task) (*agent.Planner, *agent.Worker) {
@@ -162,7 +162,7 @@ func TestChatMentionWorkerReceivesServerDetails(t *testing.T) {
 		s.sendWorkerMessage(w, r)
 		return w
 	}
-	if w := send("@[finding#9223372036854775807]"); w.Code != 400 {
+	if w := send("@[Vulnerability#9223372036854775807]"); w.Code != 400 {
 		t.Fatalf("invalid ref accepted: %d %s", w.Code, w.Body)
 	}
 	node, _ := task.Store.GetNode(iid)
@@ -170,14 +170,14 @@ func TestChatMentionWorkerReceivesServerDetails(t *testing.T) {
 	if node.State != "paused" || len(items) != 0 {
 		t.Fatal("invalid reference started worker or persisted a turn")
 	}
-	message := fmt.Sprintf("Please verify @[finding#%d test]", fid)
+	message := fmt.Sprintf("Please verify @[Vulnerability#%d Test]", fid)
 	if w := send(message); w.Code != 200 {
 		t.Fatalf("send: %d %s", w.Code, w.Body)
 	}
 	select {
 	case req := <-requests:
 		blob, _ := json.Marshal(req.Messages)
-		if !strings.Contains(string(blob), "worker-hidden-proof") || !strings.Contains(string(blob), "User Referenced Record Snapshots") {
+		if !strings.Contains(string(blob), "worker-hidden-proof") || !strings.Contains(string(blob), "[Snapshot of user-referenced records]") {
 			t.Fatalf("worker missing reference details: %s", blob)
 		}
 	case <-time.After(5 * time.Second):
@@ -213,7 +213,10 @@ func TestChatMentionBoundedJSON(t *testing.T) {
 		items[i] = long
 	}
 	v := boundChatMentionValue(map[string]any{"report": long, "scope": items}).(map[string]any)
-	if !strings.Contains(v["report"].(string), "truncated") || len(v["scope"].([]any)) != 101 {
+	scope := v["scope"].([]any)
+	if !strings.Contains(v["report"].(string), "Field is too long and has been truncated") ||
+		len(scope) != 101 ||
+		!strings.Contains(scope[100].(string), "Showing the first 100 items only") {
 		t.Fatal("missing truncation markers")
 	}
 	encoded, err := json.Marshal(v)
@@ -234,11 +237,11 @@ func TestChatMentionCatalogAndContext(t *testing.T) {
 		t.Fatal(err)
 	}
 	var refs strings.Builder
-	fmt.Fprintf(&refs, "Analyze @[finding#%d client spoofed title] @[company#%d company] ", fid, cid)
+	fmt.Fprintf(&refs, "Analyze @[Vulnerability#%d ClientForgedTitle] @[Company#%d Corp] ", fid, cid)
 	for _, kind := range []string{"root_domain", "subdomain", "ip", "app", "service", "endpoint"} {
 		var id int64
 		if err := pg.QueryRow(`INSERT INTO assets(type,company_id,domain,ip,app_name,url,method,extra)
-          VALUES($1,$2,$3,'192.0.2.81','Mention Test App',$4,'GET','{"note":"parameters and extended info"}') RETURNING id`,
+          VALUES($1,$2,$3,'192.0.2.81','Mention Test App',$4,'GET','{"note":"parameters and extra metadata"}') RETURNING id`,
 			kind, cid, kind+".mention.example", "https://"+kind+".mention.example/path").Scan(&id); err != nil {
 			t.Fatal(err)
 		}
@@ -249,16 +252,16 @@ func TestChatMentionCatalogAndContext(t *testing.T) {
 				label = name
 			}
 		}
-		fmt.Fprintf(&refs, "@[%s#%d item] ", label, id)
+		fmt.Fprintf(&refs, "@[%s#%d Item] ", label, id)
 		items, err := pg.SearchChatMentions(t.Context(), kind, fmt.Sprint(id))
 		if err != nil || len(items) == 0 || items[0].ID != id || items[0].Kind != kind {
 			t.Fatalf("search %s: %+v %v", kind, items, err)
 		}
 		if kind == "ip" {
-			if _, err := composeChatMentionMessage(pg, fmt.Sprintf("@[app#%d]", id)); err == nil {
+			if _, err := composeChatMentionMessage(pg, fmt.Sprintf("@[App#%d]", id)); err == nil {
 				t.Fatal("accepted mismatched type")
 			}
-			if data, err := loadChatMention(pg, chatMentionRef{"asset", id, "asset"}); err != nil || data == nil {
+			if data, err := loadChatMention(pg, chatMentionRef{"asset", id, "Asset"}); err != nil || data == nil {
 				t.Fatalf("generic asset: %v", err)
 			}
 		}
@@ -270,12 +273,12 @@ func TestChatMentionCatalogAndContext(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"Full report content", "Latest summary", "original proof", "mention.example", "Mention Test Company", "parameters and extended info"} {
+	for _, want := range []string{"Full report content", "Latest summary", "original proof", "mention.example", "Mention Test Company", "parameters and extra metadata"} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("context missing %s", want)
 		}
 	}
-	if _, err := composeChatMentionMessage(pg, "@[finding#9223372036854775807]"); err == nil {
+	if _, err := composeChatMentionMessage(pg, "@[Vulnerability#9223372036854775807]"); err == nil {
 		t.Fatal("accepted missing record")
 	}
 	for _, kind := range []string{"finding", "company", "asset", ""} {
@@ -304,17 +307,17 @@ func TestChatMentionConversationReceivesServerDetails(t *testing.T) {
 	s, fid := newRetestServer(t)
 	setRetestProvider(s, retestProvider{complete: func(_ context.Context, req llm.CompletionRequest) (llm.Message, string, llm.Usage, error) {
 		blob, _ := json.Marshal(req.Messages)
-		if !strings.Contains(string(blob), "original proof") || !strings.Contains(string(blob), "User Referenced Record Snapshots") {
+		if !strings.Contains(string(blob), "original proof") || !strings.Contains(string(blob), "[Snapshot of user-referenced records]") {
 			t.Errorf("model did not receive resolved evidence: %s", blob)
 		}
-		return llm.Message{Role: llm.RoleAssistant, Content: []llm.ContentBlock{llm.TextBlock("References read")}}, "end_turn", llm.Usage{}, nil
+		return llm.Message{Role: llm.RoleAssistant, Content: []llm.ContentBlock{llm.TextBlock("Reference read")}}, "end_turn", llm.Usage{}, nil
 	}})
-	c, err := s.m.pg.CreateConversation("auto", "Mention test", nil)
+	c, err := s.m.pg.CreateConversation("auto", "Mention Test", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { waitRetestIdle(t, s); _, _ = s.m.pg.Exec(`DELETE FROM conversations WHERE id=$1`, c.ID) })
-	message := fmt.Sprintf("Please view @[finding#%d example]", fid)
+	message := fmt.Sprintf("Please inspect @[Vulnerability#%d Example]", fid)
 	body, _ := json.Marshal(map[string]any{"message": message})
 	w := retestRequest(s.pgSendConversationMessage, http.MethodPost, c.ID, string(body))
 	if w.Code != 202 {
@@ -340,7 +343,7 @@ func TestChatMentionConversationReceivesServerDetails(t *testing.T) {
 	if !foundUser || !foundResult {
 		t.Fatalf("turn incomplete: user=%v result=%v", foundUser, foundResult)
 	}
-	w = retestRequest(s.pgSendConversationMessage, http.MethodPost, c.ID, `{"message":"@[finding#9223372036854775807]"}`)
+	w = retestRequest(s.pgSendConversationMessage, http.MethodPost, c.ID, `{"message":"@[Vulnerability#9223372036854775807]"}`)
 	if w.Code != 400 {
 		t.Fatalf("missing ref send: %d %s", w.Code, w.Body)
 	}
@@ -349,3 +352,4 @@ func TestChatMentionConversationReceivesServerDetails(t *testing.T) {
 		t.Fatal("invalid reference persisted a turn")
 	}
 }
+

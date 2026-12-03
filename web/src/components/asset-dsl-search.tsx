@@ -3,12 +3,13 @@
 import * as React from "react";
 
 import { SearchIcon } from "lucide-react";
+import { useTranslation } from "react-i18next";
 
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 
 // ── DSL autocomplete ──────────────────────────────────────────────────────────
-// Shared by the global asset view (/function/assets) and the per-task Test Assets
+// Shared by the global asset view (/function/assets) and the per-task test asset
 // search, so both search boxes behave and look identical.
 
 const DSL_FIELDS: { name: string; desc: string; ops: { op: string; desc: string }[] }[] = [
@@ -32,7 +33,7 @@ const DSL_FIELDS: { name: string; desc: string; ops: { op: string; desc: string 
   },
   {
     name: "url",
-    desc: "Full URL (service / endpoint)",
+    desc: "Full URL (service/interface)",
     ops: [
       { op: "=", desc: "Fuzzy match" },
       { op: "==", desc: "Exact match" },
@@ -77,7 +78,7 @@ const DSL_FIELDS: { name: string; desc: string; ops: { op: string; desc: string 
   },
   {
     name: "app_name",
-    desc: "Application name",
+    desc: "App name",
     ops: [
       { op: "=", desc: "Fuzzy match" },
       { op: "==", desc: "Exact match" },
@@ -86,7 +87,7 @@ const DSL_FIELDS: { name: string; desc: string; ops: { op: string; desc: string 
   },
   {
     name: "bundle_id",
-    desc: "Application Bundle ID",
+    desc: "App Bundle ID",
     ops: [
       { op: "=", desc: "Fuzzy match" },
       { op: "==", desc: "Exact match" },
@@ -95,7 +96,7 @@ const DSL_FIELDS: { name: string; desc: string; ops: { op: string; desc: string 
   },
   {
     name: "category",
-    desc: "Application category",
+    desc: "App category",
     ops: [
       { op: "=", desc: "Fuzzy match" },
       { op: "==", desc: "Exact match" },
@@ -104,7 +105,7 @@ const DSL_FIELDS: { name: string; desc: string; ops: { op: string; desc: string 
   },
   {
     name: "app_icp",
-    desc: "Application ICP filing",
+    desc: "App ICP filing",
     ops: [
       { op: "=", desc: "Fuzzy match" },
       { op: "==", desc: "Exact match" },
@@ -129,7 +130,7 @@ const DSL_FIELDS: { name: string; desc: string; ops: { op: string; desc: string 
   },
   {
     name: "record_type",
-    desc: "DNS record type A/CNAME/MX/…",
+    desc: "DNS resolution type A/CNAME/MX/…",
     ops: [
       { op: "==", desc: "Exact match" },
       { op: "!=", desc: "Exclude" },
@@ -148,33 +149,33 @@ const DSL_FIELDS: { name: string; desc: string; ops: { op: string; desc: string 
     name: "port",
     desc: "Port number (integer)",
     ops: [
-      { op: "==", desc: "Equal to" },
-      { op: "!=", desc: "Not equal to" },
+      { op: "==", desc: "Equals" },
+      { op: "!=", desc: "Not equals" },
       { op: ">", desc: "Greater than" },
-      { op: ">=", desc: "Greater than or equal to" },
+      { op: ">=", desc: "Greater than or equal" },
       { op: "<", desc: "Less than" },
-      { op: "<=", desc: "Less than or equal to" },
+      { op: "<=", desc: "Less than or equal" },
     ],
   },
   {
     name: "status_code",
     desc: "HTTP status code (integer)",
     ops: [
-      { op: "==", desc: "Equal to" },
-      { op: "!=", desc: "Not equal to" },
+      { op: "==", desc: "Equals" },
+      { op: "!=", desc: "Not equals" },
       { op: ">", desc: "Greater than" },
-      { op: ">=", desc: "Greater than or equal to" },
+      { op: ">=", desc: "Greater than or equal" },
       { op: "<", desc: "Less than" },
-      { op: "<=", desc: "Less than or equal to" },
+      { op: "<=", desc: "Less than or equal" },
     ],
   },
-  { name: "company_id", desc: "Owning company ID (integer)", ops: [{ op: "==", desc: "Equal to" }] },
-  { name: "task_id", desc: "Source task ID (integer)", ops: [{ op: "==", desc: "Equal to" }] },
+  { name: "company_id", desc: "Belonging enterprise ID (integer)", ops: [{ op: "==", desc: "Equals" }] },
+  { name: "task_id", desc: "Source task ID (integer)", ops: [{ op: "==", desc: "Equals" }] },
 ];
 
 const LOGIC_OPS = [
-  { label: "AND", desc: "Logical AND (both conditions met)" },
-  { label: "OR", desc: "Logical OR (either condition met)" },
+  { label: "AND", desc: "And (both conditions must be met)" },
+  { label: "OR", desc: "Or (satisfy either one)" },
 ];
 
 interface DslSuggestion {
@@ -261,7 +262,7 @@ const KIND_STYLE: Record<string, string> = {
 };
 
 // AssetDslSearch is the shared DSL search box: a monospace input with a
-// field/operator/logic autocomplete popover and a status line ("Found N" /
+// field/operator/logic autocomplete popover and a status line ("Found N results" /
 // error / loading). Used by both the global asset view and the per-task view.
 export function AssetDslSearch({
   query,
@@ -277,6 +278,7 @@ export function AssetDslSearch({
   count?: number;
 }) {
   const inputRef = React.useRef<HTMLInputElement>(null);
+  const { t } = useTranslation();
   const [suggestions, setSuggestions] = React.useState<DslSuggestion[]>([]);
   const [selIdx, setSelIdx] = React.useState(0);
   const [open, setOpen] = React.useState(false);
@@ -341,7 +343,7 @@ export function AssetDslSearch({
         <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
         <Input
           ref={inputRef}
-          placeholder="DSL search: domain=example AND status_code>=400"
+          placeholder={t("asset_dsl.placeholder")}
           value={query}
           onChange={handleChange}
           onKeyDown={handleKeyDown}
@@ -375,7 +377,13 @@ export function AssetDslSearch({
       </div>
       {query.trim() && !open && (
         <p className="pl-1 text-[11px] text-muted-foreground">
-          {loading ? "Searching…" : error ? <span className="text-destructive">{error}</span> : `Found ${count ?? 0}`}
+          {loading ? (
+            t("asset_dsl.loading")
+          ) : error ? (
+            <span className="text-destructive">{error}</span>
+          ) : (
+            t("asset_dsl.found", { count })
+          )}
         </p>
       )}
     </div>

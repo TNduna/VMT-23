@@ -60,3 +60,4 @@ func (b *Broadcaster) Publish(task string, a db.Activity) {
 		}
 	}
 }
+

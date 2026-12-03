@@ -46,3 +46,4 @@ func (m *meteredTool) Call(ctx context.Context, input json.RawMessage, tc *actoo
 	}
 	return m.CoreTool.Call(ctx, input, tc)
 }
+

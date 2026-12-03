@@ -3,7 +3,7 @@
 // Every tool call passes through the PreToolUse hook before executing.
 // (The RoE authorization-scope mechanism was removed; a replacement may be added
 // later.) Destructive/exfil gating is no longer hard-coded here — it lives in the
-// DB intercept rules (seeded as ordinary [Built-in] rules, so users can disable or
+// DB intercept rules (seeded as ordinary [built-in] rules, so users can disable or
 // delete them), evaluated via applyIntercept.
 package guard
 
@@ -100,7 +100,8 @@ func (g *Guard) applyIntercept(ctx context.Context, ev hook.Event) hook.Result {
 	}
 	switch dec.Action {
 	case "deny":
-		// Observability: a deny match does not block for approval; record a denied entry directly (visible on history/task intercept pages).
+		// Observation: deny match does not block approval; just logs a denied
+		// record (visible in history/task intercept page).
 		g.interceptor.Log(ctx, intercept.ConvIDFromContext(ctx), dec, ev.ToolName, ev.Input, "denied")
 		return g.block(ev.ToolName, systemBlockMessage(dec.Message), "")
 	case "allow":
@@ -112,32 +113,32 @@ func (g *Guard) applyIntercept(ctx context.Context, ev hook.Event) hook.Result {
 		// immediately without creating a pending record — avoids orphaned DB entries
 		// and makes execOne complete fast, reducing the race against drainSynthetic.
 		if ctx.Err() != nil {
-			return g.block(ev.ToolName, systemBlockMessage("Work cancelled; execution blocked by platform safety governance"), "")
+			return g.block(ev.ToolName, systemBlockMessage("task cancelled, platform safety control blocks execution"), "")
 		}
 		convID := intercept.ConvIDFromContext(ctx)
 		if !g.interceptor.HandleAsk(ctx, convID, dec, ev.ToolName, ev.Input) {
-			return g.block(ev.ToolName, systemBlockMessage("Manual approval not granted (rejected by user or approval timed out)"), "")
+			return g.block(ev.ToolName, systemBlockMessage("human approval failed (user denied or approval timed out)"), "")
 		}
 		return hook.Result{}
 	}
 	return hook.Result{}
 }
 
-// systemBlockMessage frames an intercept block as a VMT-23 platform-governance
+// systemBlockMessage frames an intercept block as an VMT-23 platform-governance
 // decision so the agent does not mistake it for a target-side defense.
 //
-// The bare reasons ("execution of this tool is forbidden" / "rejected by user") read exactly like a WAF/403 on
-// the target, so a pentest agent's instinct is to bypass them — rewrite the
-// command, swap the payload, re-encode, retry. That is both futile (the platform
-// blocks the class of action, not one string) and wrong (it's a policy decision,
-// not an obstacle to defeat). This prefix states plainly that the block comes
-// from the platform, is not the target's protection, and that the operation is
-// forbidden — so the agent pivots to another approach instead of evading it.
+// The bare reasons ("tool execution forbidden" / "user denied") read exactly like a
+// WAF/403 on the target, so a pentest agent's instinct is to bypass them — rewrite
+// the command, swap the payload, re-encode, retry. That is both futile (the
+// platform blocks the class of action, not one string) and wrong (it's a policy
+// decision, not an obstacle to defeat). This prefix states plainly that the block
+// comes from the platform, is not the target's protection, and that the operation
+// is forbidden — so the agent pivots to another approach instead of evading it.
 // Audit/history rows keep the raw reason (see Interceptor.Log); only the
 // model-facing tool_result carries this framing.
 func systemBlockMessage(reason string) string {
-	return "[VMT-23 Platform Governance · Not Target Defense] This call was intercepted by the platform. " +
-		"Reason: " + reason + ". This operation is forbidden."
+	return "[VMT-23 platform governance · not target defense] this call was intercepted by the platform." +
+		" reason: " + reason + ". this operation is forbidden."
 }
 
 var reBlocked = regexp.MustCompile(`(?i)\b(403|forbidden|waf|blocked|rate.?limit|429|captcha|denied)\b`)
@@ -195,3 +196,4 @@ func (g *Guard) Audit() []AuditEntry {
 	copy(out, g.audit)
 	return out
 }
+

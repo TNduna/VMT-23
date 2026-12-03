@@ -46,7 +46,7 @@ func (s SideQuestionService) Answer(ctx context.Context, req llm.CompletionReque
 			}
 		}
 		if err == nil && !complete {
-			err = errors.New("model response was interrupted; please ask again")
+			err = errors.New("model response interrupted, please re-ask")
 		}
 	} else {
 		var msg llm.Message
@@ -58,9 +58,9 @@ func (s SideQuestionService) Answer(ctx context.Context, req llm.CompletionReque
 	}
 	if err == nil && strings.TrimSpace(out.Text) == "" {
 		if out.ToolUse {
-			out.Text = "Side questions cannot execute tool operations; please issue operational requests in the main session."
+			out.Text = "Current side question cannot execute tool operations; issue operation requests in the main session."
 		} else {
-			err = errors.New("model did not return an answer")
+			err = errors.New("model returned no answer")
 		}
 	}
 	return out, err

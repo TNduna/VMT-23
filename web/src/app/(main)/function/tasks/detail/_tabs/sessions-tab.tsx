@@ -50,7 +50,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useSideQuestions } from "@/hooks/use-side-questions";
-import { api, sseUrl } from "@/lib/api";
+import { api, openSSE } from "@/lib/api";
 import { shouldSubmitOnKey, useChatSendMode } from "@/lib/chat-send-mode";
 import { MOCK } from "@/lib/mock/enabled";
 import { isBtwCommand } from "@/lib/side-questions";
@@ -74,7 +74,7 @@ import { cn } from "@/lib/utils";
 // keeps the model id in its tooltip. Env-backed configs can arrive without a name,
 // so fall back to the model id rather than rendering an empty badge.
 function resolutionLabel(r: TaskLLMResolution): string {
-  return r.name || r.model || "Unnamed Profile";
+  return r.name || r.model || "Unnamed config";
 }
 
 // fmtBytes renders a human file size for attachment chips (mirrors transcript.tsx).
@@ -163,25 +163,25 @@ function mergeBySeq(current: Activity[], incoming: Activity[]): Activity[] {
 }
 
 // statusIcon maps a session status to its icon. Worker terminal states are
-// distinct & color-coded: done (green check circle) / stopped (amber slash circle) / blocked (red X circle) /
-// exhausted (purple). running = blue spinner, pending (open) = gray clock.
+// distinct & color-coded: done(green check circle) / cancel-stop(amber slash circle) /
+// error(red x circle) / steps-exhausted(purple). running=blue spinner, pending( awaiting pickup)=gray clock.
 function statusIcon(status: SessionStatus) {
   switch (status) {
-    case "running": // Running
+    case "running": // executing
       return <Loader2Icon className="size-3.5 animate-spin text-blue-500" />;
     case "paused":
       return <PauseIcon className="size-3.5 text-amber-500" />;
-    case "pending": // Pending (open intent)
+    case "pending": // awaiting pickup (open intent)
       return <ClockIcon className="size-3.5 text-muted-foreground" />;
-    case "done": // Completed
+    case "done": // completed
       return <CircleCheckIcon className="size-3.5 text-emerald-500" />;
-    case "stopped": // Cancelled/stopped (terminated by planner)
+    case "stopped": // canceled/stopped (terminated by planner)
       return <CircleSlashIcon className="size-3.5 text-amber-500" />;
-    case "blocked": // Error / Blocked
+    case "blocked": // error
       return <CircleXIcon className="size-3.5 text-red-500" />;
-    case "exhausted": // Turn limit exhausted (hit max_turns)
+    case "exhausted": // steps exhausted (hit max_turns)
       return <ZapOffIcon className="size-3.5 text-violet-500" />;
-    case "deleted": // Soft-deleted by user
+    case "deleted": // user soft delete
       return <CircleSlashIcon className="size-3.5 text-muted-foreground" />;
   }
 }
@@ -237,14 +237,14 @@ const roleMeta = {
   mainagent: { label: "Main Agent", icon: UserIcon },
   planner: { label: "Planner", icon: BrainIcon },
   worker: { label: "Workers", icon: RadioIcon },
-  system: { label: "System Audit", icon: HistoryIcon },
+  system: { label: "System audit", icon: HistoryIcon },
 } as const;
 
 // The main-agent session is the interactive entry point of this tab and has no
 // dedicated backend "sessions" endpoint — it is a fixed UI affordance whose
 // transcript is the main-agent activity stream (worker="mainagent") for the task.
 // A main-agent session is one resettable conversation segment. Segment 0 is the
-// original session; "New Session" creates further segments (seq 1,2,…) so the agent
+// original session; "New session" creates further segments (seq 1,2,…) so the agent
 // starts on a clean transcript while the task's graph/assets/goal stay shared. Each
 // segment is a switchable UI session; only the current (highest) one is writable.
 const mainSessionId = (seg: number) => `s-main-${seg}`;
@@ -269,7 +269,7 @@ const PLANNER_ID = "s-planner";
 const PLANNER_SESSION: Session = {
   id: PLANNER_ID,
   role: "planner",
-  title: "Planner · Situation Assessment",
+  title: "Planner · Situation assessment",
   status: "running",
   live: true,
   last_activity: "",
@@ -282,7 +282,7 @@ const SYSTEM_ID = "s-system";
 const SYSTEM_SESSION: Session = {
   id: SYSTEM_ID,
   role: "system",
-  title: "System Events · LLM Failover",
+  title: "System events · LLM failover",
   status: "done",
   live: false,
   last_activity: "",
@@ -309,9 +309,9 @@ function intentStatus(state: string): SessionStatus {
       return "stopped";
     case "paused":
       return "paused";
-    case "open": // Pending claim, distinct from running
+    case "open": // awaiting pickup, distinct from executing
       return "pending";
-    case "deleted": // Soft-deleted by user
+    case "deleted": // user soft delete
       return "deleted";
     default: // running
       return "running";
@@ -369,7 +369,7 @@ function SessionItem({
     s.role === "worker" &&
     !s.inherited &&
     !deleted &&
-    // pending = open intent; allowed to be deleted along with running/paused intents.
+    // pending = awaiting pickup (open) intent; together with running/paused allows deletion.
     (s.status === "running" || s.status === "paused" || s.status === "pending");
   return (
     <div
@@ -390,9 +390,9 @@ function SessionItem({
           </span>
         )}
         {s.inherited && s.source_task_id && (
-          <Badge variant="outline" className="shrink-0">
-            Source #{s.source_task_id}
-          </Badge>
+            <Badge variant="outline" className="shrink-0">
+              Source #{s.source_task_id}
+            </Badge>
         )}
         <span
           className={cn("min-w-0 flex-1 truncate text-sm font-medium", deleted && "text-muted-foreground line-through")}
@@ -400,9 +400,9 @@ function SessionItem({
           {displayTitle}
         </span>
         {deleted && (
-          <Badge variant="outline" className="shrink-0 border-destructive/40 text-destructive">
-            Deleted
-          </Badge>
+            <Badge variant="outline" className="shrink-0 border-destructive/40 text-destructive">
+              Deleted
+            </Badge>
         )}
         {hasPending && <ShieldAlertIcon className="size-3.5 shrink-0 text-amber-500" />}
         {!active && unread ? (
@@ -425,8 +425,8 @@ function SessionItem({
             size="icon-xs"
             onClick={onCancel}
             disabled={controlling}
-            title="Delete this intent (reason required; soft or hard delete available)"
-            aria-label="Delete this intent (reason required; soft or hard delete available)"
+            title="Delete this intent (reason required, optional soft/hard delete)"
+            aria-label="Delete this intent (reason required, optional soft/hard delete)"
             className="text-destructive hover:text-destructive"
           >
             <Trash2Icon />
@@ -456,7 +456,7 @@ function WorkerAssetBadge({ assets }: { assets: IntentAsset[] }) {
     <Tooltip>
       <TooltipTrigger asChild>
         <Badge variant="outline" className="max-w-60 shrink-0 font-normal" title={firstRawLabel}>
-          <span className="truncate">Current Asset: {firstLabel}</span>
+            <span className="truncate">Current asset: {firstLabel}</span>
           {displayAssets.length > 1 && <span className="shrink-0 tabular-nums">+{displayAssets.length - 1}</span>}
         </Badge>
       </TooltipTrigger>
@@ -467,7 +467,7 @@ function WorkerAssetBadge({ assets }: { assets: IntentAsset[] }) {
               <div className="break-all font-mono text-xs">{asset.label.trim() || `#${asset.asset_id}`}</div>
               <div className="mt-0.5 text-xs text-muted-foreground">
                 {taskAssetTypeLabel(asset.type)} · {taskAssetSourceLabel(asset.source)}
-                {asset.inherited ? ` · Source Task #${asset.source_task_id}` : ""}
+                {asset.inherited ? ` · Source task #${asset.source_task_id}` : ""}
               </div>
               <div className="mt-0.5 [overflow-wrap:anywhere] text-xs">{asset.source_summary}</div>
             </div>
@@ -478,9 +478,32 @@ function WorkerAssetBadge({ assets }: { assets: IntentAsset[] }) {
   );
 }
 
-export function SessionsTab({ taskId }: { taskId: string }) {
+export function SessionsTab({ taskId, requestedSession = "" }: { taskId: string; requestedSession?: string }) {
   const approvalFocus = useApprovalFocus({ taskId });
   const [selectedSessionId, setActiveId] = React.useState(MAIN_ID);
+  const [linkedSession, setLinkedSession] = React.useState<Session>();
+  const hasRequestedSession = React.useRef(false);
+  hasRequestedSession.current = /^(intent:[1-9]\d*|main:\d+|plan)$/.test(requestedSession);
+  React.useEffect(() => {
+    let session: Session | undefined;
+    if (/^intent:[1-9]\d*$/.test(requestedSession)) {
+      const id = requestedSession.slice(7);
+      session = {
+        id,
+        intent_id: id,
+        role: "worker",
+        title: `Worker #${id}`,
+        status: "done",
+        live: false,
+        last_activity: "",
+      };
+    } else if (/^main:\d+$/.test(requestedSession)) {
+      const seg = Number(requestedSession.slice(5));
+      session = { ...MAIN_SESSION, id: mainSessionId(seg), seg, title: mainSessionTitle(seg) };
+    } else if (requestedSession === "plan") session = PLANNER_SESSION;
+    setLinkedSession(session);
+    if (session) setActiveId(session.id);
+  }, [requestedSession]);
   const focusSession = React.useMemo<Session | undefined>(() => {
     const source = approvalFocus.state?.source;
     if (!source) return undefined;
@@ -515,9 +538,10 @@ export function SessionsTab({ taskId }: { taskId: string }) {
   const [currentSeg, setCurrentSeg] = React.useState(0);
   const [creatingMain, setCreatingMain] = React.useState(false);
   const [confirmNewMain, setConfirmNewMain] = React.useState(false);
-  // On mobile (<lg), the session list is collapsed by default: screen height is tight, and if the list takes 10-15rem,
-  // the session log below is squeezed to just the header and input box. Collapsing gives almost the full height to the log;
-  // tapping the header expands the list to pick a session and auto-collapses after selection. Desktop (lg+) stays expanded.
+// Mobile (<lg): session list defaults collapsed — screen height is tight; if the list
+// fixedly occupies 10~15rem, the session records below would be squeezed to just title
+// + input box. After collapse, the records area gets nearly full height; tapping the
+// header expands to pick a session, then auto-collapses. Desktop unaffected (expanded from lg).
   const [listOpen, setListOpen] = React.useState(false);
   // Per-session lazily-loaded caches, keyed by session_key (main | plan | intent:<id>).
   const [store, setStore] = React.useState<SessionStore>({});
@@ -536,12 +560,12 @@ export function SessionsTab({ taskId }: { taskId: string }) {
   const [controllingIntent, setControllingIntent] = React.useState<string | null>(null);
   const [cancelIntent, setCancelIntent] = React.useState<Session | null>(null);
   const [cancelReason, setCancelReason] = React.useState("");
-  // Delete mode: soft = soft delete (default, sets `deleted` + records reason, preserves data) | hard = hard delete (cascades removal of exclusive descendants).
+  // Delete mode: soft=soft delete (default, mark deleted + record reason, retain data) | hard=hard delete (cascade remove exclusive children).
   const [deleteMode, setDeleteMode] = React.useState<"soft" | "hard">("soft");
   const [workerMessage, setWorkerMessage] = React.useState("");
   const [workerMessageRequestId, setWorkerMessageRequestId] = React.useState("");
   const [workerMessageSending, setWorkerMessageSending] = React.useState(false);
-  // File upload (Mode 1): selected attachments (saved to task workspace `uploads/`), sent along with the next message.
+  // Method 1 file upload: selected attachments (already saved to task working dir uploads/), sent with the next message.
   const [attachments, setAttachments] = React.useState<ChatAttachment[]>([]);
   const [uploading, setUploading] = React.useState(false);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
@@ -576,7 +600,7 @@ export function SessionsTab({ taskId }: { taskId: string }) {
       setListOpen(false);
       setInput("");
     } catch (e) {
-      toast.error(`Failed to create session: ${(e as Error).message}`);
+      toast.error(`Failed to create new session: ${(e as Error).message}`);
     } finally {
       setCreatingMain(false);
       setConfirmNewMain(false);
@@ -596,7 +620,7 @@ export function SessionsTab({ taskId }: { taskId: string }) {
     async (session: Session, action: "pause" | "resume" | "cancel", reason?: string, mode?: "soft" | "hard") => {
       if (!session.intent_id || session.inherited || controllingIntent) return;
       if (action === "cancel" && !reason?.trim()) {
-        toast.error("Please enter a deletion reason");
+        toast.error("Please fill in the deletion reason");
         return;
       }
       setControllingIntent(session.intent_id);
@@ -607,22 +631,22 @@ export function SessionsTab({ taskId }: { taskId: string }) {
           toast.success(`Worker #${session.intent_id} paused`);
         } else if (action === "resume") {
           patchIntentState(session.intent_id, "open");
-          toast.success(`Worker #${session.intent_id} resumed and waiting to be claimed`);
+          toast.success(`Worker #${session.intent_id} resumed, waiting for re-pickup`);
         } else if (mode === "hard") {
-          // Hard delete: the intent and its exclusive downstream nodes have been physically removed; remove this row from the list.
+          // Hard delete: intent and exclusive downstream physically removed, row removed from list.
           patchIntentState(session.intent_id);
           const d = res.deleted;
-          const extra = d ? ` (including ${d.intents} intent(s) / ${d.facts} fact(s) / ${d.findings} finding(s))` : "";
-          toast.success(`Worker #${session.intent_id} and its exclusive downstream nodes permanently deleted${extra}`);
+          const extra = d ? ` (including ${d.intents} intents / ${d.facts} facts / ${d.findings} findings)` : "";
+          toast.success(`Worker #${session.intent_id} and its exclusive downstream have been permanently deleted${extra}`);
           setCancelReason("");
         } else {
-          // Soft delete: mark intent as `deleted` and record the reason while preserving nodes and outputs.
+          // Soft delete: intent set to deleted, deletion reason recorded, node and outputs retained.
           patchIntentState(session.intent_id, "deleted");
-          toast.success(`Worker #${session.intent_id} deleted (reason recorded; planner will replan accordingly)`);
+          toast.success(`Worker #${session.intent_id} deleted (reason recorded, planner will re-plan accordingly)`);
           setCancelReason("");
         }
       } catch (error) {
-        toast.error(`Worker action failed: ${(error as Error).message}`);
+        toast.error(`Worker operation failed: ${(error as Error).message}`);
       } finally {
         setControllingIntent(null);
         setCancelIntent(null);
@@ -710,7 +734,7 @@ export function SessionsTab({ taskId }: { taskId: string }) {
             patchStore(key, (s) => ({
               ...s,
               loading: false,
-              error: (error as Error).message || "Failed to load",
+              error: (error as Error).message || "Load failed",
             }));
           })
           .finally(() => loadingKeysRef.current.delete(key));
@@ -738,7 +762,7 @@ export function SessionsTab({ taskId }: { taskId: string }) {
         })
         .catch((e) => {
           if (reqTokenRef.current[key] !== token) return;
-          patchStore(key, (s) => ({ ...s, loading: false, error: (e as Error).message || "Failed to load" }));
+          patchStore(key, (s) => ({ ...s, loading: false, error: (e as Error).message || "Load failed" }));
         })
         .finally(() => loadingKeysRef.current.delete(key));
     },
@@ -887,7 +911,7 @@ export function SessionsTab({ taskId }: { taskId: string }) {
     setSessionTokens({});
     setLLMResolutions(null);
     setSseLive(false);
-    setActiveId(MAIN_ID); // a stale worker id from the previous task must not leak in
+    if (!hasRequestedSession.current) setActiveId(MAIN_ID); // preserve an explicit session deep link
     setMainSegs([{ seq: 0, created_at: "" }]);
     setCurrentSeg(0);
     snapshotRef.current = 0;
@@ -949,7 +973,7 @@ export function SessionsTab({ taskId }: { taskId: string }) {
         bootKey = mainSessionKey(ms.current);
         if (bootKey !== mainSessionKey(0)) loadingKeysRef.current.delete(mainSessionKey(0));
         loadingKeysRef.current.add(bootKey);
-        setActiveId(mainSessionId(ms.current));
+        if (!hasRequestedSession.current) setActiveId(mainSessionId(ms.current));
         patchStore(bootKey, (s) => ({ ...s, loading: true }));
         return api.activityHistory(taskId, bootKey, 0, PAGE);
       })
@@ -969,8 +993,8 @@ export function SessionsTab({ taskId }: { taskId: string }) {
           };
         });
         // Open the single task SSE from the snapshot cursor.
-        const es = new EventSource(
-          sseUrl(`/api/exploration/activity/stream?task=${encodeURIComponent(taskId)}&since=${snapshotRef.current}`),
+        const es = openSSE(
+          `/api/exploration/activity/stream?task=${encodeURIComponent(taskId)}&since=${snapshotRef.current}`,
         );
         esRef.current = es;
         es.onopen = () => setSseLive(true);
@@ -1036,7 +1060,7 @@ export function SessionsTab({ taskId }: { taskId: string }) {
       .catch((err) => {
         if (!alive || reqTokenRef.current.mainboot !== token) return;
         if ((err as Error).message === "superseded") return;
-        patchStore(bootKey, (s) => ({ ...s, loading: false, error: (err as Error).message || "Failed to load" }));
+        patchStore(bootKey, (s) => ({ ...s, loading: false, error: (err as Error).message || "Load failed" }));
       })
       .finally(() => loadingKeysRef.current.delete(bootKey));
 
@@ -1156,7 +1180,7 @@ export function SessionsTab({ taskId }: { taskId: string }) {
     for (const node of allIntents) {
       let title = `Intent ${node.id}`;
       let parsedPayload: unknown = node.payload;
-      // Soft delete: intent state='deleted', with the deletion reason stored in `delete_reason`.
+      // Soft delete: intent state='deleted', deletion reason in separate delete_reason field.
       const deleted = node.state === "deleted";
       const deleteReason = node.delete_reason ?? "";
       if (node.payload) {
@@ -1246,10 +1270,10 @@ export function SessionsTab({ taskId }: { taskId: string }) {
 
   const sessions = React.useMemo(() => {
     const items = [...mainSessions, { ...PLANNER_SESSION, live: plannerLive }, ...workerSessions, SYSTEM_SESSION];
-    const located = focusSession ?? retainedSession;
+    const located = focusSession ?? retainedSession ?? linkedSession;
     if (located && !items.some((s) => s.id === located.id)) items.push(located);
     return items;
-  }, [mainSessions, workerSessions, plannerLive, focusSession, retainedSession]);
+  }, [mainSessions, workerSessions, plannerLive, focusSession, retainedSession, linkedSession]);
 
   const grouped = {
     mainagent: sessions.filter((s) => s.role === "mainagent"),
@@ -1280,8 +1304,8 @@ export function SessionsTab({ taskId }: { taskId: string }) {
   const activeSettled =
     !!activeLast && (activeLast.kind === "result" || (activeLast.kind === "text" && activeLast.is_error));
   const mainBusy = isMain && (sending || (!activeSettled && (mainChatRunning ?? recentLive(activeKey))));
-  // In collapsed state (mobile), the header bar replaces the full list: show the active session title + total unread count from other sessions
-  // so the user knows which session is active and whether new messages arrived elsewhere.
+// Collapsed (mobile) header bar replaces the whole list: show current session name + unread total of other sessions,
+// otherwise after collapse you wouldn't know which session you're viewing or see new messages elsewhere.
   const activeDisplayTitle = (active.role === "worker" ? sessionMeta.get(active.id)?.title : "") || active.title;
   const hiddenUnread = React.useMemo(
     () => Object.entries(store).reduce((sum, [key, s]) => (key === activeKey ? sum : sum + s.unread), 0),
@@ -1513,7 +1537,7 @@ export function SessionsTab({ taskId }: { taskId: string }) {
       .catch((e) => {
         setInput(text); // restore so the user doesn't lose their text / attachments
         setAttachments(atts);
-        toast.error(`Send failed: ${(e as Error).message || "Please try again later"}`);
+        toast.error(`Send failed: ${(e as Error).message || "Please retry"}`);
       })
       .finally(() => setSending(false));
   }
@@ -1538,16 +1562,16 @@ export function SessionsTab({ taskId }: { taskId: string }) {
         patchIntentState(intentId, result.state);
         setWorkerMessage("");
         setWorkerMessageRequestId("");
-        toast.success(`Message sent to Worker #${intentId}; execution resumed immediately`);
+        toast.success(`Message sent to Worker #${intentId}, continuing execution immediately`);
       })
       .catch((error) => {
-        toast.error(`Send failed: ${(error as Error).message || "Please try again later"}`);
+        toast.error(`Send failed: ${(error as Error).message || "Please retry"}`);
       })
       .finally(() => setWorkerMessageSending(false));
   }
 
   const mainLoaded = !!store[currentMainKey]?.loaded;
-  // Send keybinding is determined by system settings (localStorage); defaults to Enter.
+  // Send key binding is determined by system settings (localStorage), default Enter to send.
   const sendMode = useChatSendMode();
   // What the transcript pane should show for the active session.
   const showLoader = !activeState || (activeState.loading && !activeState.loaded);
@@ -1563,9 +1587,9 @@ export function SessionsTab({ taskId }: { taskId: string }) {
 
   return (
     <TooltipProvider delayDuration={300}>
-      {/* Height reservation: page header (title row + goal + Tabs ~ 7.5rem) + content padding. Mobile uses p-4 and
-        desktop uses lg:p-6 with extra scroll margin, so reserve 10rem / 13rem respectively — using 13rem on mobile
-        would waste 3rem of log height. */}
+      {/* Height reservation: page header (title row + target + Tabs ≈ 7.5rem) + content padding. Mobile p-4,
+        desktop lg:p-6, and desktop also needs scroll headroom, so reserve 10rem / 13rem respectively — mobile
+        reusing 13rem would waste 3rem of record height. */}
       <div
         className={cn(
           "grid h-[calc(100svh-10rem)] min-h-0 grid-cols-1 gap-4",
@@ -1587,7 +1611,7 @@ export function SessionsTab({ taskId }: { taskId: string }) {
                 <ChevronDownIcon
                   className={cn("size-3.5 shrink-0 transition-transform lg:hidden", !listOpen && "-rotate-90")}
                 />
-                <span className="shrink-0">Sessions</span>
+                <span className="shrink-0">Session list</span>
                 {!listOpen && (
                   <>
                     <span className="min-w-0 truncate text-foreground lg:hidden" title={activeDisplayTitle}>
@@ -1607,12 +1631,12 @@ export function SessionsTab({ taskId }: { taskId: string }) {
                     "inline-flex items-center gap-1 text-[10px]",
                     sseLive ? "text-emerald-500" : "text-amber-500",
                   )}
-                  title={sseLive ? "Live connection active" : "Live connection interrupted; reconnecting automatically (history remains visible)"}
+                  title={sseLive ? "Live connection normal" : "Live connection interrupted, auto-reconnecting (history still visible)"}
                 >
                   {sseLive ? (
                     <>
                       <span className="size-1 animate-pulse rounded-full bg-emerald-500" />
-                      Live
+            Live
                     </>
                   ) : (
                     <>
@@ -1627,7 +1651,7 @@ export function SessionsTab({ taskId }: { taskId: string }) {
               <Tooltip>
                 <TooltipTrigger asChild>
                   <div className="mt-2 flex min-w-0 flex-wrap items-center gap-1 text-xs text-muted-foreground">
-                    <span>Task Total</span>
+                    <span>Task total</span>
                     <span>·</span>
                     <TokenMetrics
                       input={taskTokens.input_tokens}
@@ -1638,7 +1662,7 @@ export function SessionsTab({ taskId }: { taskId: string }) {
                 </TooltipTrigger>
                 <TooltipContent>
                   Input {taskTokens.input_tokens.toLocaleString()} · Output {taskTokens.output_tokens.toLocaleString()} ·
-                  Cache Read {taskTokens.cache_read_tokens.toLocaleString()} · Cache Write{" "}
+                  Cache read {taskTokens.cache_read_tokens.toLocaleString()} · Cache write{" "}
                   {taskTokens.cache_write_tokens.toLocaleString()}
                 </TooltipContent>
               </Tooltip>
@@ -1667,8 +1691,8 @@ export function SessionsTab({ taskId }: { taskId: string }) {
                           type="button"
                           onClick={() => setConfirmNewMain(true)}
                           disabled={creatingMain}
-                          title="New Main Agent session (clears context while keeping task state)"
-                          aria-label="New Main Agent session"
+                          title="Start new Main Agent session (clears context, task state preserved)"
+                          aria-label="Start new Main Agent session"
                           className="ml-auto flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-muted-foreground hover:bg-accent/60 hover:text-foreground disabled:opacity-50"
                         >
                           {creatingMain ? (
@@ -1676,7 +1700,7 @@ export function SessionsTab({ taskId }: { taskId: string }) {
                           ) : (
                             <PlusIcon className="size-3.5" />
                           )}
-                          New
+                          Start
                         </button>
                       )}
                     </div>
@@ -1693,7 +1717,7 @@ export function SessionsTab({ taskId }: { taskId: string }) {
                           onClick={() => {
                             approvalFocus.close();
                             setActiveId(s.id);
-                            setListOpen(false); // Collapse after selecting on mobile to return height to the session log
+                            setListOpen(false); // Mobile: collapse after picking, return height to session records
                             setWorkerMessage("");
                             setWorkerMessageRequestId("");
                           }}
@@ -1724,7 +1748,7 @@ export function SessionsTab({ taskId }: { taskId: string }) {
                 );
               })}
               {mainLoaded && !workerSessions.length && (
-                <div className="px-2 py-1 text-xs text-muted-foreground">No active Worker sessions.</div>
+                <div className="px-2 py-1 text-xs text-muted-foreground">No running Worker sessions.</div>
               )}
             </div>
           </ScrollArea>
@@ -1734,6 +1758,17 @@ export function SessionsTab({ taskId }: { taskId: string }) {
         <SideQuestionWorkspace
           side={side}
           label={active.role === "worker" ? `Worker #${active.intent_id} · ${activeDisplayTitle}` : activeDisplayTitle}
+          noSnapshotHint={
+            isMain
+              ? "You can ask once there is a task description, Planner/Worker result, or finding record."
+              : "You can ask once the corresponding Worker has run for the first time."
+          }
+          emptyDescription={
+            isMain
+              ? "Answer based on the current task context; the main task continues running. You can ask even if the Main Agent is paused or not yet running."
+              : "Answer based on the current Worker context; bypass Q&A does not execute tools."
+          }
+          placeholder={isMain ? "Ask about the current task context…" : "Ask about the current Worker context…"}
         >
           <div className="flex min-h-0 flex-1 min-w-0 flex-col overflow-hidden rounded-lg border bg-card">
             <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 border-b px-3 py-2 sm:px-4 sm:py-2.5">
@@ -1742,7 +1777,7 @@ export function SessionsTab({ taskId }: { taskId: string }) {
                 const meta = isWorker ? sessionMeta.get(active.id) : undefined;
                 // Worker: the intent moved into the transcript as a message, so the
                 // header shows a stable generic label (intent JSON stays on hover).
-                const title = isWorker ? "Worker Execution Session" : active.title;
+                const title = isWorker ? "Worker execution session" : active.title;
                 const titleEl = <span className="min-w-0 truncate text-sm font-medium">{title}</span>;
                 return meta?.json ? (
                   <Tooltip>
@@ -1763,40 +1798,40 @@ export function SessionsTab({ taskId }: { taskId: string }) {
                       variant="outline"
                       className="max-w-28 shrink-0 font-normal"
                       aria-label={
-                        activeResolution.available ? `Active Profile: ${resolutionLabel(activeResolution)}` : "Model Unavailable"
+                        activeResolution.available ? `Current config: ${resolutionLabel(activeResolution)}` : "Model unavailable"
                       }
                     >
                       <span className="truncate">
-                        {activeResolution.available ? resolutionLabel(activeResolution) : "Model Unavailable"}
+                        {activeResolution.available ? resolutionLabel(activeResolution) : "Model unavailable"}
                       </span>
                     </Badge>
                   </TooltipTrigger>
                   <TooltipContent side="bottom" className="max-w-xs [overflow-wrap:anywhere]">
                     {activeResolution.available
                       ? [resolutionLabel(activeResolution), activeResolution.model].filter(Boolean).join(" / ")
-                      : activeResolution.reason || "No available LLM profile"}
+                      : activeResolution.reason || "No available LLM configuration"}
                   </TooltipContent>
                 </Tooltip>
               )}
               {activeAssets && activeAssets.length > 0 && <WorkerAssetBadge assets={activeAssets} />}
               {active.inherited && active.source_task_id && (
-                <Badge variant="outline">Source Task #{active.source_task_id} · Read-only History</Badge>
+                <Badge variant="outline">Source task #{active.source_task_id} · Read-only history</Badge>
               )}
               {active.live && (
                 <span className="inline-flex items-center gap-1 rounded bg-blue-500/15 px-1.5 py-0.5 text-[10px] font-medium text-blue-600 dark:text-blue-400">
                   <span className="size-1 animate-pulse rounded-full bg-blue-500" />
-                  Live
+                      Live
                 </span>
               )}
               {activeState?.hasMore && (
                 <span className="text-[10px] text-muted-foreground" title="Scroll up to load earlier history">
-                  ↑ Earlier history
+                    ↑ Earlier history
                 </span>
               )}
               <div className="ml-auto flex min-w-0 max-w-full items-center justify-end gap-x-3 gap-y-1 text-xs text-muted-foreground max-sm:w-full max-sm:flex-wrap">
                 {tokenTotal.any && (
                   <Tooltip>
-                    {/* Use short labels (in/cache/out) on mobile so the line does not wrap and squeeze the log area. */}
+                    {/* Mobile uses short labels (in/cache/out): long labels widen the row to two lines, further compressing the record area. */}
                     <TooltipTrigger asChild>
                       <span className="inline-flex min-w-0 items-center">
                         <TokenMetrics
@@ -1817,14 +1852,14 @@ export function SessionsTab({ taskId }: { taskId: string }) {
                     </TooltipTrigger>
                     <TooltipContent>
                       Input {activeTokens.input_tokens.toLocaleString()} · Output{" "}
-                      {activeTokens.output_tokens.toLocaleString()} · Cache Read{" "}
-                      {activeTokens.cache_read_tokens.toLocaleString()} · Cache Write{" "}
+                      {activeTokens.output_tokens.toLocaleString()} · Cache read{" "}
+                      {activeTokens.cache_read_tokens.toLocaleString()} · Cache write{" "}
                       {activeTokens.cache_write_tokens.toLocaleString()}
                     </TooltipContent>
                   </Tooltip>
                 )}
                 {runDuration != null && (
-                  <span className="inline-flex items-center gap-1" title="Duration (first step -> last step)">
+                  <span className="inline-flex items-center gap-1" title="Runtime (first step → last step)">
                     <ClockIcon className="size-3" />
                     {fmtDuration(runDuration)}
                   </span>
@@ -1839,13 +1874,13 @@ export function SessionsTab({ taskId }: { taskId: string }) {
                 <div className="flex items-start gap-2 border-b border-destructive/30 bg-destructive/5 px-4 py-2.5 text-xs">
                   <Trash2Icon className="mt-0.5 size-3.5 shrink-0 text-destructive" />
                   <div className="min-w-0">
-                    <span className="font-medium text-destructive">This intent was deleted by the user</span>
+                    <span className="font-medium text-destructive">This intent has been deleted by the user</span>
                     <span className="text-muted-foreground">
-                      (Execution stopped and planner notified; intent and outputs are preserved and history can be viewed below)
+                      (Execution stopped, planner notified; intent and outputs are retained and can be viewed below)
                     </span>
                     {dm.deleteReason && (
                       <p className="mt-1 break-words text-foreground">
-                        <span className="text-muted-foreground">Deletion reason: </span>
+                        <span className="text-muted-foreground">Deletion reason:</span>
                         {dm.deleteReason}
                       </p>
                     )}
@@ -1872,18 +1907,18 @@ export function SessionsTab({ taskId }: { taskId: string }) {
                 {activeState?.loadingMore && (
                   <div className="flex items-center justify-center gap-2 pb-2 text-xs text-muted-foreground">
                     <Loader2Icon className="size-3.5 animate-spin" />
-                    Loading earlier history…
+                    Load earlier history…
                   </div>
                 )}
                 {showLoader ? (
                   <div className="flex items-center gap-2 pl-9 text-xs text-muted-foreground">
                     <Loader2Icon className="size-3.5 animate-spin" />
-                    Loading activity stream…
+                    Load activity stream…
                   </div>
                 ) : activeState?.error ? (
                   <div className="flex items-center gap-2 pl-9 text-xs text-red-500">
                     <CircleXIcon className="size-3.5" />
-                    Failed to load: {activeState.error}
+                    Load failed: {activeState.error}
                     <Button
                       size="sm"
                       variant="ghost"
@@ -1903,7 +1938,7 @@ export function SessionsTab({ taskId }: { taskId: string }) {
                   />
                 ) : (
                   <div className="pl-9 text-xs text-muted-foreground">
-                    {isMain ? "No messages yet. Send a message to the Main Agent below to guide exploration or intervene in the workflow." : "No activity records yet."}
+                    {isMain ? "No conversation yet. Send a message to the Main Agent below to guide exploration or intervene in the process." : "No activity records yet."}
                   </div>
                 )}
               </div>
@@ -1946,7 +1981,7 @@ export function SessionsTab({ taskId }: { taskId: string }) {
                     rows={1}
                     aria-label="Send message to Main Agent"
                     placeholder={
-                      mainBusy ? "Main Agent is running; type /btw to ask a side question…" : "Message Main Agent, @ to reference findings, assets, etc.…"
+                      mainBusy ? "Main Agent is running, type /btw to ask…" : "Send a message to the Main Agent, @ to reference findings, assets, etc…"
                     }
                     value={input}
                     disabled={sending}
@@ -1964,13 +1999,13 @@ export function SessionsTab({ taskId }: { taskId: string }) {
                       variant="ghost"
                       onClick={() => fileInputRef.current?.click()}
                       disabled={mainBusy || uploading}
-                      title="Upload files"
-                      aria-label="Upload files"
+                      title="Upload file"
+                      aria-label="Upload file"
                     >
                       {uploading ? <Loader2Icon className="animate-spin" /> : <PaperclipIcon />}
                     </InputGroupButton>
                     {mainBusy && isBtwCommand(input) && (
-                      <InputGroupButton size="icon-xs" onClick={send} aria-label="Send side question">
+                      <InputGroupButton size="icon-xs" onClick={send} aria-label="Send bypass question">
                         <ArrowUpIcon />
                       </InputGroupButton>
                     )}
@@ -2010,8 +2045,8 @@ export function SessionsTab({ taskId }: { taskId: string }) {
                   <MentionTextarea
                     inputGroup
                     rows={1}
-                    aria-label={`Message Worker #${active.intent_id}`}
-                    placeholder={`Message Worker #${active.intent_id}, @ to reference records, adjust direction…`}
+                    aria-label={`Send message to Worker #${active.intent_id}`}
+                    placeholder={`Send message to Worker #${active.intent_id}, @ to reference records, adjust execution direction…`}
                     value={workerMessage}
                     onValueChange={(value) => {
                       setWorkerMessage(value);
@@ -2036,7 +2071,7 @@ export function SessionsTab({ taskId }: { taskId: string }) {
                       {workerMessageCharCount(workerMessage)}/{MAX_WORKER_MESSAGE_CHARS}
                     </span>
                     {active.status === "running" && isBtwCommand(workerMessage) && (
-                      <InputGroupButton size="icon-xs" onClick={sendWorkerChat} aria-label="Send side question">
+                      <InputGroupButton size="icon-xs" onClick={sendWorkerChat} aria-label="Send bypass question">
                         <ArrowUpIcon />
                       </InputGroupButton>
                     )}
@@ -2064,13 +2099,13 @@ export function SessionsTab({ taskId }: { taskId: string }) {
                           variant="ghost"
                           onClick={() => void controlWorker(active, "resume")}
                           disabled={controllingIntent === active.intent_id || workerMessageSending}
-                          title="Resume execution directly without sending a message"
-                          aria-label="Resume execution directly"
+                          title="Continue without sending a message"
+                          aria-label="Continue directly"
                         >
                           {controllingIntent === active.intent_id ? (
                             <Loader2Icon className="animate-spin" />
                           ) : (
-                            "Resume"
+                            "Continue directly"
                           )}
                         </InputGroupButton>
                         <InputGroupButton
@@ -2118,14 +2153,12 @@ export function SessionsTab({ taskId }: { taskId: string }) {
               <AlertDialogDescription className="break-words whitespace-normal">
                 {deleteMode === "hard" ? (
                   <>
-                    <strong>Hard Delete</strong> physically removes this intent and any downstream nodes <strong>supported solely by it</strong>
-                    (cascading to leaf nodes to avoid orphaned data); shared nodes, goals, and root task facts are preserved.
-                    <strong>This action cannot be undone.</strong> The planner will be notified and replan accordingly.
+                    <strong>Permanent delete</strong> physically removes this intent, as well as <strong>only downstream nodes it supports</strong> (cascading to leaves, avoiding orphaned data); shared nodes, targets, and task root facts are retained.
+                    <strong>This action cannot be undone.</strong> The planner will receive a deletion notification and re-plan accordingly.
                   </>
                 ) : (
                   <>
-                    <strong>Soft Delete</strong> marks this intent as &ldquo;Deleted&rdquo; and records the reason, while <strong>preserving</strong> the intent node, execution logs,
-                    registered facts, and findings. The planner will receive the user deletion reason and replan accordingly.
+                    <strong>Soft delete</strong> sets this intent to "deleted" and records the deletion reason; the intent node, execution records, registered facts, and findings <strong>are all retained</strong>. The planner will receive "this intent was deleted by the user + reason" and re-plan accordingly.
                   </>
                 )}
               </AlertDialogDescription>
@@ -2140,8 +2173,8 @@ export function SessionsTab({ taskId }: { taskId: string }) {
                     deleteMode === "soft" ? "border-primary bg-primary/5" : "hover:bg-accent",
                   )}
                 >
-                  <div className="font-medium">Soft Delete</div>
-                  <div className="text-xs text-muted-foreground">Preserves data for traceability</div>
+                  <div className="font-medium">Soft delete</div>
+                  <div className="text-xs text-muted-foreground">Retain data, traceable</div>
                 </button>
                 <button
                   type="button"
@@ -2151,19 +2184,19 @@ export function SessionsTab({ taskId }: { taskId: string }) {
                     deleteMode === "hard" ? "border-destructive bg-destructive/5" : "hover:bg-accent",
                   )}
                 >
-                  <div className="font-medium">Hard Delete</div>
-                  <div className="text-xs text-muted-foreground">Cascading removal, irreversible</div>
+                  <div className="font-medium">Permanent delete</div>
+                  <div className="text-xs text-muted-foreground">Cascade removal, irreversible</div>
                 </button>
               </div>
               <div className="grid gap-2">
                 <label htmlFor="cancel-reason" className="text-sm font-medium">
-                  Deletion Reason (Required)
+                  Deletion reason (required)
                 </label>
                 <Textarea
                   id="cancel-reason"
                   value={cancelReason}
                   onChange={(e) => setCancelReason(e.target.value)}
-                  placeholder="Explain why this intent is being deleted, e.g. wrong direction / target obsolete / duplicate of another intent…"
+                  placeholder="Explain why this intent is being deleted, e.g.: wrong direction / target invalid / duplicate of another intent…"
                   rows={3}
                   autoFocus
                 />
@@ -2177,7 +2210,7 @@ export function SessionsTab({ taskId }: { taskId: string }) {
                 onClick={() => cancelIntent && void controlWorker(cancelIntent, "cancel", cancelReason, deleteMode)}
               >
                 {controllingIntent ? <Loader2Icon className="animate-spin" /> : <Trash2Icon />}
-                {deleteMode === "hard" ? "Delete Permanently" : "Confirm Delete"}
+                {deleteMode === "hard" ? "Permanently delete" : "Confirm delete"}
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>
@@ -2186,17 +2219,17 @@ export function SessionsTab({ taskId }: { taskId: string }) {
         <AlertDialog open={confirmNewMain} onOpenChange={(open) => !open && setConfirmNewMain(false)}>
           <AlertDialogContent className="max-w-[min(32rem,calc(100vw-2rem))]">
             <AlertDialogHeader>
-              <AlertDialogTitle>Start a new session?</AlertDialogTitle>
+              <AlertDialogTitle>Start new session?</AlertDialogTitle>
               <AlertDialogDescription className="break-words whitespace-normal">
-                The current session will be archived (you can switch back anytime), and the Main Agent will continue with a clean context. Task graphs, assets, and goals are unaffected.
+                The current session will be archived (can switch back at any time), and the Main Agent will continue with a clean context. The task's graph, assets, and targets are not affected.
               </AlertDialogDescription>
             </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel disabled={creatingMain}>Cancel</AlertDialogCancel>
-              <AlertDialogAction disabled={creatingMain} onClick={() => void createMainSession()}>
-                {creatingMain ? "Starting…" : "Start New Session"}
-              </AlertDialogAction>
-            </AlertDialogFooter>
+              <AlertDialogFooter>
+                <AlertDialogCancel disabled={creatingMain}>Cancel</AlertDialogCancel>
+                <AlertDialogAction disabled={creatingMain} onClick={() => void createMainSession()}>
+                  {creatingMain ? "Starting…" : "Start new session"}
+                </AlertDialogAction>
+              </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
       </div>

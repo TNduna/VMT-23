@@ -86,3 +86,4 @@ func (m *meteredSkill) record(input json.RawMessage) {
 		log.Printf("[skillusage] insert: %v", err)
 	}
 }
+

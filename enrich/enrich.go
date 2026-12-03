@@ -1,7 +1,7 @@
 // Package enrich is the engine-side (non-AI) asset auto-completion layer described
-// in docs/asset-model-and-auto-association-design.md §5: an async worker pool that resolves domains
+// in docs/asset-model-and-auto-linking-design.md §5: an async worker pool that resolves domains
 // (dnsx) and probes web assets (HTTP, through the recording proxy) and writes the
-// results back into the asset graph — creating IP/port nodes, resolves/exposes
+// results back into the asset graph -- creating IP/port nodes, resolves/exposes
 // edges, and filling attrs.dns / attrs.http. DNS is ungated; HTTP probing is gated
 // by RoE (§5.2).
 package enrich
@@ -71,7 +71,7 @@ func New(as *db.AssetStore, proxy func() string, workers int) *Engine {
 		Timeout:       4 * time.Second,
 	})
 	if err != nil {
-		log.Printf("[enrich] dnsx initialization failed, DNS resolution disabled: %v", err)
+		log.Printf("[enrich] dnsx init failed, DNS resolution disabled: %v", err)
 		resolv = nil
 	}
 	e := &Engine{
@@ -125,10 +125,10 @@ func (e *Engine) enqueue(j job) {
 	if e == nil || id0(j.id) || j.arg == "" {
 		return
 	}
-	select {
+select {
 	case e.jobs <- j:
-	default: // queue full → drop (best-effort enrichment)
-		log.Printf("[enrich] queue full, dropping job kind=%d id=%d", j.kind, j.id)
+	default: // queue full -> drop (best-effort enrichment)
+		log.Printf("[enrich] queue full, dropping task kind=%d id=%d", j.kind, j.id)
 	}
 }
 
@@ -290,3 +290,4 @@ func uniq(in []string) []string {
 	}
 	return out
 }
+

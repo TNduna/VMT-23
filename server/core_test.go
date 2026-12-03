@@ -179,3 +179,4 @@ func TestCoreTaskLifecyclePG(t *testing.T) {
 		t.Fatalf("exploration nodes should be cascade-deleted, got %d", n)
 	}
 }
+

@@ -130,7 +130,7 @@ export default function WorkspacePage() {
   };
 
   const del = (e: WorkspaceEntry) => {
-    if (!window.confirm(`Delete ${e.dir ? "directory" : "file"} "${e.name}"?${e.dir ? " (including all contents inside)" : ""}`)) return;
+    if (!window.confirm(`Confirm delete ${e.dir ? "directory" : "file"} “${e.name}”?${e.dir ? " (including all contents)" : ""}`)) return;
     api
       .workspaceDelete(e.path)
       .then(() => {
@@ -145,7 +145,7 @@ export default function WorkspacePage() {
     api
       .workspaceUpload(path, Array.from(files))
       .then((r) => {
-        toast.success(`Uploaded ${r.uploaded} file(s)`);
+        toast.success(`Uploaded ${r.uploaded} files`);
         load(path);
       })
       .catch((err) => toast.error(`Upload failed: ${(err as Error).message}`))
@@ -166,12 +166,12 @@ export default function WorkspacePage() {
         setMkdirName("");
         load(path);
       })
-      .catch((err) => toast.error(`Creation failed: ${(err as Error).message}`));
+      .catch((err) => toast.error(`Create failed: ${(err as Error).message}`));
   };
 
   return (
     <div className="flex flex-col gap-4">
-      {/* Header: breadcrumbs + actions */}
+      {/* 头部：面包屑 + 操作 */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-1 text-sm">
           <HardDriveIcon className="text-muted-foreground mr-1 size-4 shrink-0" />
@@ -193,7 +193,7 @@ export default function WorkspacePage() {
         </div>
         <div className="flex items-center gap-2">
           <Button variant="outline" size="sm" onClick={() => setMkdirOpen(true)}>
-            <FolderPlusIcon /> New Folder
+            <FolderPlusIcon /> New folder
           </Button>
           <Button variant="outline" size="sm" onClick={() => uploadRef.current?.click()}>
             <UploadIcon /> Upload
@@ -218,7 +218,7 @@ export default function WorkspacePage() {
               <TableRow>
                 <TableHead>Name</TableHead>
                 <TableHead className="w-28 text-right">Size</TableHead>
-                <TableHead className="w-40">Modified</TableHead>
+                <TableHead className="w-40">Modified time</TableHead>
                 <TableHead className="w-24 text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
@@ -267,7 +267,7 @@ export default function WorkspacePage() {
                         variant="ghost"
                         size="icon"
                         className="text-destructive size-7"
-                        title="Delete"
+                         title="Delete"
                         onClick={() => del(e)}
                       >
                         <Trash2Icon className="size-3.5" />
@@ -281,7 +281,7 @@ export default function WorkspacePage() {
         </CardContent>
       </Card>
 
-      {/* File view / edit */}
+      {/* 文件查看 / 编辑 */}
       <Sheet open={edit !== null} onOpenChange={(o) => !o && setEdit(null)}>
         <SheetContent side="right" className="flex w-full flex-col gap-0 p-0 sm:max-w-2xl">
           {edit && (
@@ -299,10 +299,10 @@ export default function WorkspacePage() {
               {edit.file.binary || edit.file.too_large ? (
                 <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
                   <p className="text-muted-foreground text-sm">
-                    {edit.file.too_large ? "File is too large for online preview or editing." : "Binary file cannot be previewed or edited online."}
+                    {edit.file.too_large ? "File too large, online preview/edit not supported." : "Binary file, online preview/edit not supported."}
                   </p>
                   <Button variant="outline" onClick={() => api.workspaceDownload(edit.file.path)}>
-                    <DownloadIcon /> Download File
+                    <DownloadIcon /> Download file
                   </Button>
                 </div>
               ) : (
@@ -336,11 +336,11 @@ export default function WorkspacePage() {
         </SheetContent>
       </Sheet>
 
-      {/* New folder */}
+      {/* 新建文件夹 */}
       <Dialog open={mkdirOpen} onOpenChange={setMkdirOpen}>
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>
-            <DialogTitle>New Folder</DialogTitle>
+            <DialogTitle>New folder</DialogTitle>
           </DialogHeader>
           <Input
             autoFocus

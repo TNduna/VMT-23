@@ -1,11 +1,11 @@
-// Channel field table and configuration value parsing utilities.
+// Channel field table and config value parsing tools.
 //
-// Separated from the page because this is **data** rather than view: it describes
-// which fields each channel type has, what control each should use, and two-way
-// conversion between form text and JSON configuration values.
-// Keeping it in its own file means adding a new channel only requires editing here
-// without touching the page component itself.
-// Display names for channel types. Kept on the frontend since they only affect UI copy.
+// Split from the page because this is **data**, not a view: it describes which
+// fields each channel has, which control each uses, and the two-way conversion
+// from form text to config value (JSON). With this in its own file, adding a
+// channel only requires editing here; the page itself doesn't need to change.
+// Channel type display names and intros. Placed in the frontend because they only
+// affect copy, and the backend doesn't need to know.
 export const KIND_LABEL: Record<string, string> = {
   dingtalk: "DingTalk",
   feishu: "Feishu",
@@ -15,16 +15,14 @@ export const KIND_LABEL: Record<string, string> = {
   email: "Email",
 };
 
-// Configuration field definitions for each channel.
+// 各渠道的配置字段定义。
 //
-// We intentionally maintain a frontend field table instead of having the backend
-// serve a schema: the backend is only responsible for validation (required/format),
-// while the UI cares about layout and control types — two different concerns.
-// The only coupling point is secret_keys — which fields render as password inputs
-// is specified by the backend, since only the channel implementation knows which
-// values are credentials (in WeCom the entire Webhook URL is a credential, whereas
-// in DingTalk only the signing secret is). If a new channel is missing an entry here,
-// the form simply renders empty rather than failing silently (the page shows a hint).
+// 这里刻意保留一份前端字段表，而不是让后端下发 schema：后端只负责
+// Validate（必填/格式），UI 需要的是布局与控件类型，两者关注的不是同一件事。
+// 唯一的耦合点是 secret_keys —— 哪些字段该渲染成密码框由后端给出，
+// 因为只有渠道实现自己清楚哪些值算凭据（企业微信的整个 Webhook 就是凭据，
+// 而钉钉的只是其中一个 secret）。新增渠道时这里少一个条目只会让表单变空白，
+// 不会静默出错（下面的 hasFields 会提示）。
 export type FieldKind = "text" | "password" | "number" | "select" | "textarea" | "switch" | "kv" | "list";
 export interface FieldDef {
   key: string;
@@ -38,30 +36,30 @@ export const CHANNEL_FIELDS: Record<string, FieldDef[]> = {
   dingtalk: [
     {
       key: "webhook",
-      label: "Webhook URL",
+      label: "Webhook address",
       kind: "text",
       placeholder: "https://oapi.dingtalk.com/robot/send?access_token=...",
     },
     {
       key: "secret",
-      label: "Signing Secret",
+      label: "Signing secret",
       kind: "password",
-      help: "Fill in when bot security is set to 'Signature'; leave empty if using 'Custom Keywords' or no security settings",
+      help: "Fill in when robot security settings choose \"Signing\"; leave blank for \"Custom keyword\" or when security settings are not enabled",
     },
   ],
   feishu: [
     {
       key: "webhook",
-      label: "Webhook URL",
+      label: "Webhook address",
       kind: "text",
       placeholder: "https://open.feishu.cn/open-apis/bot/v2/hook/...",
     },
-    { key: "secret", label: "Signature Verification Secret", kind: "password", help: "Fill in when 'Signature Verification' is enabled on the bot; otherwise leave empty" },
+    { key: "secret", label: "Signature verification key", kind: "password", help: "Fill in when robot enables \"Signature verification\"; otherwise leave blank" },
   ],
   wecom: [
     {
       key: "webhook",
-      label: "Webhook URL",
+      label: "Webhook address",
       kind: "text",
       placeholder: "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=...",
     },
@@ -70,7 +68,7 @@ export const CHANNEL_FIELDS: Record<string, FieldDef[]> = {
     { key: "url", label: "Target URL", kind: "text", placeholder: "https://your-endpoint.example.com/hook" },
     {
       key: "method",
-      label: "HTTP Method",
+      label: "Request method",
       kind: "select",
       options: [
         { value: "POST", label: "POST (with body)" },
@@ -79,15 +77,15 @@ export const CHANNEL_FIELDS: Record<string, FieldDef[]> = {
         { value: "GET", label: "GET (without body)" },
       ],
     },
-    { key: "headers", label: "Custom Headers", kind: "kv", help: "One KEY=VALUE per line, e.g. Authorization=Bearer xxx" },
+    { key: "headers", label: "Custom request headers", kind: "kv", help: "One KEY=VALUE per line, e.g. Authorization=Bearer xxx" },
     {
       key: "body_template",
-      label: "Request Body Template",
+      label: "Request body template",
       kind: "textarea",
       help:
-        "Leave empty to use the built-in default template. Variables: {{.Title}} {{.Batch}} {{.Count}} {{.HomeURL}} {{.SentAt}}, " +
-        "and under range .Items: .Name/.VulnClass/.Severity/.Summary/.Assets/.DetailURL/.StatusLabel. " +
-        "Use {{json .Xxx}} instead of {{.Xxx}} when interpolating strings so quotes in titles don't break JSON.",
+        "Leave blank for built-in default template. Variables: {{.Title}} {{.Batch}} {{.Count}} {{.HomeURL}} {{.SentAt}}, " +
+        "and .Name/.VulnClass/.Severity/.Summary/.Assets/.DetailURL/.StatusLabel under range .Items. " +
+        "For string insertion use {{json .Xxx}} instead of {{.Xxx}}, otherwise quotes in the title break JSON.",
     },
   ],
   telegram: [
@@ -95,31 +93,31 @@ export const CHANNEL_FIELDS: Record<string, FieldDef[]> = {
     { key: "chat_id", label: "Chat ID", kind: "text", placeholder: "-1001234567890" },
     {
       key: "base_url",
-      label: "API Base URL",
+      label: "API address",
       kind: "text",
       placeholder: "https://api.telegram.org",
-      help: "Leave empty to use the official URL; fill in when using a self-hosted Bot API reverse proxy",
+      help: "Leave blank for official address; fill in when using a self-built Bot API reverse proxy",
     },
   ],
   email: [
-    { key: "host", label: "SMTP Server", kind: "text", placeholder: "smtp.example.com" },
+    { key: "host", label: "SMTP server", kind: "text", placeholder: "smtp.example.com" },
     {
       key: "port",
       label: "Port",
       kind: "number",
       placeholder: "587",
-      help: "Port 587 uses STARTTLS; for port 465, enable 'Implicit TLS'",
+      help: "587 uses STARTTLS; for 465 enable \"Implicit TLS\"",
     },
-    { key: "username", label: "Username", kind: "text" },
-    { key: "password", label: "Password / App Token", kind: "password" },
-    { key: "from", label: "Sender (From)", kind: "text", placeholder: "vmt-23@example.com" },
-    { key: "to", label: "Recipients (To)", kind: "list", help: "Separate multiple addresses with commas" },
-    { key: "tls", label: "Implicit TLS", kind: "switch", help: "Enable for port 465; keep off for port 587 (uses STARTTLS automatically)" },
+    { key: "username", label: "Account", kind: "text" },
+    { key: "password", label: "Password / Auth code", kind: "password" },
+    { key: "from", label: "Sender", kind: "text", placeholder: "CAUTIOUSMEMORY@example.com" },
+    { key: "to", label: "Recipient", kind: "list", help: "Separate multiple addresses with commas" },
+    { key: "tls", label: "Implicit TLS", kind: "switch", help: "Open for port 465; keep off for 587 (auto STARTTLS)" },
   ],
 };
 
 export const SEVERITY_OPTIONS = [
-  { value: "", label: "Any" },
+  { value: "", label: "None" },
   { value: "low", label: "Low and above" },
   { value: "medium", label: "Medium and above" },
   { value: "high", label: "High and above" },
@@ -156,7 +154,7 @@ export const emptyForm = (kind: string): ChannelForm => ({
   onStatusChange: false,
 });
 
-// parseKV parses a "one KEY=VALUE per line" textarea.
+// parseKV 解析「每行 KEY=VALUE」的文本域。
 export function parseKV(text: string): Record<string, string> {
   const out: Record<string, string> = {};
   for (const line of text.split("\n")) {
@@ -167,19 +165,19 @@ export function parseKV(text: string): Record<string, string> {
   }
   return out;
 }
-// parseIDs parses a comma/whitespace-separated list of numeric IDs.
+// parseIDs 解析逗号/空白分隔的 id 列表。
 export function parseIDs(text: string): number[] {
   return text
-    .split(/[\s,]+/)
+    .split(/[\s,，]+/)
     .map((s) => s.trim())
     .filter(Boolean)
     .map((s) => Number(s))
     .filter((n) => Number.isFinite(n) && n > 0);
 }
-// parseKeywords parses a newline/comma-separated list of keywords (vulnerability class names may contain spaces, so split only on newlines or commas).
+// parseKeywords 解析行/逗号分隔的关键词列表（漏洞类型名可能含空格，所以按行或逗号切）。
 export function parseKeywords(text: string): string[] {
   return text
-    .split(/[\n,]+/)
+    .split(/[\n,，]+/)
     .map((s) => s.trim())
     .filter(Boolean);
 }

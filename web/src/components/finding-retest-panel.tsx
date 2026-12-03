@@ -5,6 +5,7 @@ import * as React from "react";
 import Link from "next/link";
 
 import { RotateCcwIcon } from "lucide-react";
+import { useTranslation } from "react-i18next";
 
 import { FindingRetestDialog } from "@/components/finding-retest-dialog";
 import { Markdown } from "@/components/markdown";
@@ -19,13 +20,13 @@ import { api } from "@/lib/api";
 import type { FindingRetest } from "@/lib/types";
 
 const statusLabels = {
-  pending: "Pending",
-  running: "Retesting",
-  completed: "Completed",
-  failed: "Failed",
-  stopped: "Stopped",
+  pending: "pending",
+  running: "running",
+  completed: "completed",
+  failed: "failed",
+  stopped: "stopped",
 };
-const verdictLabels = { reproduced: "Still Reproducible", fixed: "Fixed", inconclusive: "Inconclusive" };
+const verdictLabels = { reproduced: "reproduced", fixed: "fixed", inconclusive: "inconclusive" };
 
 function active(r: FindingRetest) {
   return r.status === "pending" || r.status === "running";
@@ -42,6 +43,7 @@ export function FindingRetestPanel({
   readOnly?: boolean;
   onCompleted?: () => void;
 }) {
+  const { t } = useTranslation();
   const [items, setItems] = React.useState<FindingRetest[] | null>(null);
   const [error, setError] = React.useState("");
   const [open, setOpen] = React.useState(false);
@@ -84,21 +86,21 @@ export function FindingRetestPanel({
     <Card>
       <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3">
         <div className="flex flex-col gap-1.5">
-          <CardTitle>Vulnerability Retest</CardTitle>
-          <CardDescription>Verify the current status in an isolated session, retaining the verdict and evidence from each retest.</CardDescription>
+          <CardTitle>{t("retest.panel_title")}</CardTitle>
+          <CardDescription>{t("retest.panel_desc")}</CardDescription>
         </div>
         {running?.conversation_id != null ? (
           <Button asChild variant="outline" size="sm">
-            <Link href={`/chat?c=${running.conversation_id}`} title="View active retest session">
+            <Link href={`/chat?c=${running.conversation_id}`} title={t("retest.view_session")}>
               <Spinner data-icon="inline-start" aria-hidden="true" />
-              Retesting
+              {t("retest.in_progress")}
             </Link>
           </Button>
         ) : null}
         {!running && !readOnly ? (
           <Button size="sm" onClick={() => setOpen(true)} disabled={items === null || !!error}>
             <RotateCcwIcon data-icon="inline-start" />
-            Start Retest
+            {t("retest.start_retest")}
           </Button>
         ) : null}
       </CardHeader>
@@ -106,9 +108,9 @@ export function FindingRetestPanel({
         {error ? (
           <Alert variant="destructive">
             <AlertDescription>
-              Failed to load retest records: {error}
+              {t("retest.load_failed", { error })}
               <Button variant="outline" size="sm" onClick={() => void load()}>
-                Retry
+                {t("common.retry")}
               </Button>
             </AlertDescription>
           </Alert>
@@ -117,8 +119,8 @@ export function FindingRetestPanel({
         {!error && items?.length === 0 ? (
           <Empty>
             <EmptyHeader>
-              <EmptyTitle>No retest records yet</EmptyTitle>
-              <EmptyDescription>Start a retest once the fix is deployed to compare new and old evidence.</EmptyDescription>
+              <EmptyTitle>{t("retest.no_records")}</EmptyTitle>
+              <EmptyDescription>{t("retest.no_records_desc")}</EmptyDescription>
             </EmptyHeader>
           </Empty>
         ) : null}
@@ -138,10 +140,10 @@ export function FindingRetestPanel({
                   </span>
                   {item.conversation_id != null ? (
                     <Button asChild variant="ghost" size="sm" className="ml-auto">
-                      <Link href={`/chat?c=${item.conversation_id}`}>View Session</Link>
+                      <Link href={`/chat?c=${item.conversation_id}`}>{t("retest.view_session")}</Link>
                     </Button>
                   ) : (
-                    <span className="text-muted-foreground text-xs">Session deleted</span>
+                    <span className="text-muted-foreground text-xs">{t("retest.session_deleted")}</span>
                   )}
                 </div>
                 {item.status === "completed" && item.summary ? (
@@ -152,12 +154,12 @@ export function FindingRetestPanel({
                 ) : null}
                 {item.notes ? (
                   <p className="whitespace-pre-wrap break-words text-muted-foreground text-xs">
-                    Additional Notes: {item.notes}
+                    {t("retest.notes")}: {item.notes}
                   </p>
                 ) : null}
                 {item.status === "completed" && item.evidence ? (
                   <details className="min-w-0">
-                    <summary className="cursor-pointer text-sm">Retest Evidence</summary>
+                    <summary className="cursor-pointer text-sm">{t("retest.evidence")}</summary>
                     <div className="mt-3 overflow-x-auto">
                       <Markdown text={item.evidence} />
                     </div>

@@ -1,11 +1,13 @@
 .git
+.env
+.env.*
+config.json
+jwt.key
 **/node_modules
 web/.next
 web/out
 server/webui/dist
-/artex
-/vmt-23
-/vmt-23.exe
+/cautiousmemory
 data
 *.db
 transcripts
@@ -16,3 +18,4 @@ bench/.env
 bench/scheduler.py
 bench/entrypoint_v2.sh
 bench/seed_v2.sh
+

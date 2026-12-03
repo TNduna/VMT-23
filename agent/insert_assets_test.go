@@ -42,7 +42,7 @@ func callInsertAssets(t *testing.T, ts *ToolSet, payload any) map[string]any {
 
 // =====================================================================
 // TestInsertAssetsSubdomainSideEffects
-// Subdomain insertion → automatically creates root_domain + IP asset, with IP bound to domain
+// Subdomain insertion -> automatically creates root_domain + IP asset, with domain bound to IP
 // =====================================================================
 func TestInsertAssetsSubdomainSideEffects(t *testing.T) {
 	d := testDB(t)
@@ -111,7 +111,7 @@ func TestInsertAssetsSubdomainSideEffects(t *testing.T) {
 
 // =====================================================================
 // TestInsertAssetsMultiIPSubdomain
-// Subdomain with multiple IPs: all IPs should be stored in record_value[] and each creates an IP asset
+// Subdomain with multiple IPs: all IPs stored in record_value[], creating an IP asset for each
 // =====================================================================
 func TestInsertAssetsMultiIPSubdomain(t *testing.T) {
 	d := testDB(t)
@@ -159,7 +159,7 @@ func TestInsertAssetsMultiIPSubdomain(t *testing.T) {
 
 // =====================================================================
 // TestInsertAssetsHTTPServiceTechnologies
-// HTTP service insertion: technologies are stored and readable back; when IP exists, domain and port are written to the IP asset
+// HTTP service insertion: technologies stored and readable; when IP is present, domain and port are written to the IP asset
 // =====================================================================
 func TestInsertAssetsHTTPServiceTechnologies(t *testing.T) {
 	d := testDB(t)
@@ -242,7 +242,7 @@ func TestInsertAssetsHTTPServiceTechnologies(t *testing.T) {
 
 // =====================================================================
 // TestInsertAssetsOtherService
-// Non-HTTP service: c_segment is auto-generated, IP asset includes open_ports and bound_domains
+// Non-HTTP service: c_segment auto-generated; IP asset includes open_ports and bound_domains
 // =====================================================================
 func TestInsertAssetsOtherService(t *testing.T) {
 	d := testDB(t)
@@ -361,7 +361,7 @@ func TestInsertAssetsMixedBatch(t *testing.T) {
 
 // =====================================================================
 // TestInsertAssetsDedup
-// Idempotent write: inserting the same asset twice returns the same ID
+// Idempotent writes: inserting the same asset twice returns the same ID
 // =====================================================================
 func TestInsertAssetsDedup(t *testing.T) {
 	d := testDB(t)
@@ -398,8 +398,8 @@ func TestInsertAssetsDedup(t *testing.T) {
 
 // =====================================================================
 // TestInsertAssetsRejectsHostnameIPPerItem
-// A batch containing an item with a hostname in the ip field → only that item fails while the rest are inserted normally,
-// and the error includes the index and remediation hint so the Agent can fix it on the next turn.
+// A batch containing one item with a hostname in the ip field -> only that item fails, the rest are persisted,
+// and the error includes the index and fix hint so the Agent can self-correct on the next turn.
 // =====================================================================
 func TestInsertAssetsRejectsHostnameIPPerItem(t *testing.T) {
 	d := testDB(t)
@@ -448,3 +448,4 @@ func TestInsertAssetsRejectsHostnameIPPerItem(t *testing.T) {
 		t.Fatalf("rejected hostname still stored in assets.ip (%d rows)", stored)
 	}
 }
+

@@ -1,14 +1,19 @@
 package notify
 
-// Snapshot is the contract for the notification_events.snapshot JSONB column. The writer is the finding
-// persistence transaction in the db layer, and the readers are the delivery engine and filter matcher in the server layer.
-// It is defined in this package because it is a "notification domain" payload: db only handles serialization without understanding field semantics.
+// Snapshot is the contract for the notification_events.snapshot JSONB column.
+// Writers are the db layer's finding-persisting transaction; readers are the
+// server-side delivery engine and filter matching. It lives in this package
+// because it is notification-domain payload: db serializes it without
+// understanding its fields.
 //
-// Why store finding fields redundantly instead of querying them back at render time: findings may be renamed, re-graded, or have their status changed later,
-// whereas notifications should reflect the conclusion **at the time of the event**—querying back could yield a dangerously misleading
-// "later downgraded to low". Furthermore, fan-out and rendering do not need to JOIN across findings/tasks/assets tables.
+// Why store finding fields redundantly instead of looking them up at render
+// time: a finding can later be renamed, re-severed, or re-triaged, and pushed
+// content should reflect the conclusion as it stood **at the time of the
+// event** -- re-querying would surface "later changed to low", which is
+// dangerously misleading. Fan-out and rendering therefore need not JOIN the
+// findings/tasks/assets tables.
 type Snapshot struct {
-	// Event kind: finding_created / finding_status_changed
+	// Event type: finding_created / finding_status_changed
 	Kind      string  `json:"kind"`
 	FindingID int64   `json:"finding_id"`
 	TaskID    int64   `json:"task_id"`
@@ -22,28 +27,32 @@ type Snapshot struct {
 	ToStatus   string `json:"to_status,omitempty"`
 }
 
-// Item is a pending vulnerability finding to be rendered by a channel.
+// Item is one finding queued for delivery, rendered by channels.
 type Item struct {
 	FindingID int64
 	Name      string
 	VulnClass string
 	Severity  string
 	Summary   string
-	// Assets are the resolved display names of assets (e.g., domain/IP). Populated by the server layer—
-	// this package does not touch the database and cannot resolve names on its own.
+	// Assets are the resolved asset display names (e.g. domain/IP). Filled in
+	// by the server layer -- this package does not touch the database and
+	// cannot obtain names.
 	Assets []string
-	// DetailURL is the link back to the finding detail page; empty means public_base_url is not configured and the link is omitted when rendering.
+	// DetailURL is the link back to the finding detail page; empty means no
+	// public_base_url is configured, so it is omitted at render time.
 	DetailURL string
-	// Dedicated to status-change events; when non-empty, rendered as "Pending → Fixed".
+	// Status-change event fields; when both are non-empty they render as
+	// "Pending -> Fixed".
 	FromStatus string
 	ToStatus   string
 }
 
-// IsStatusChange reports whether the item represents a status-change event.
+// IsStatusChange reports whether this item is a status-change event.
 func (i Item) IsStatusChange() bool { return i.FromStatus != "" || i.ToStatus != "" }
 
-// Title returns the display title of the item: prefers the human-assigned name, falls back to vulnclass,
-// and uses a placeholder if both are empty—never outputs an empty title.
+// Title returns the display title for the item: the human-assigned name takes
+// precedence, falling back to the vulnclass, and finally a placeholder so a
+// title is never empty.
 func (i Item) Title() string {
 	if i.Name != "" {
 		return i.Name
@@ -51,19 +60,23 @@ func (i Item) Title() string {
 	if i.VulnClass != "" {
 		return i.VulnClass
 	}
-	return "(Unnamed Vulnerability)"
+	return "(Untitled finding)"
 }
 
-// Message is the complete content of a single channel delivery.
+// Message is the complete content of one channel send.
 type Message struct {
-	// Length is 1 for single-item pushes, or an entire batch for digest pushes.
-	// An empty slice is invalid; callers must guarantee at least one item.
+	// Length 1 for a single push; an entire batch for a digest. An empty slice
+	// is illegal -- callers must guarantee at least one item.
 	Items []Item
-	// When Batch=true, renders as a digest message (different title, includes time window and count).
+	// Batch=true renders as a digest: different title, with the time window and
+	// item count.
 	Batch bool
-	// WindowMinutes is the digest window (in minutes), used only when Batch=true for the "Last N minutes" copy.
-	// Intentionally passed explicitly from configuration rather than computing time.Since at render time so rendering stays deterministic and testable.
+	// WindowMinutes is the digest period in minutes, used only when Batch=true
+	// so the copy can read "last N minutes". It is explicitly passed in rather
+	// than computed at render time via time.Since so rendering stays
+	// deterministic and therefore testable.
 	WindowMinutes int
-	// HomeURL is the platform dashboard URL (global public_base_url); if empty, no dashboard link is included.
+	// HomeURL is the platform dashboard address (global public_base_url); empty
+	// means no dashboard entry.
 	HomeURL string
 }

@@ -147,10 +147,11 @@ func validateAssetInterceptRuleReq(req *assetInterceptRuleReq) error {
 		}
 	case "cidr":
 		if _, _, err := net.ParseCIDR(req.Pattern); err != nil {
-			return fmt.Errorf("cidr is not a valid CIDR range (e.g. 192.168.0.0/16): %s", req.Pattern)
+			return fmt.Errorf("cidr is not a valid network (expected a value such as 192.168.0.0/16): %s", req.Pattern)
 		}
 	default:
 		return fmt.Errorf("invalid kind: %s", req.Kind)
 	}
 	return nil
 }
+

@@ -4,7 +4,7 @@ import * as React from "react";
 
 import Link from "next/link";
 
-import { ArrowUpRightIcon, ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
+import { ArrowUpRightIcon, ChevronLeftIcon, ChevronRightIcon, SearchIcon } from "lucide-react";
 
 import { FindingRetestPanel } from "@/components/finding-retest-panel";
 import { StatusBadge } from "@/components/status-badge";
@@ -12,10 +12,13 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { api } from "@/lib/api";
-import type { Finding, FindingsPage } from "@/lib/types";
+import { SEVERITY_FILTER_OPTIONS } from "@/lib/status";
+import type { Finding, FindingsPage, Severity } from "@/lib/types";
 
 const PAGE_SIZE = 20;
 
@@ -25,11 +28,21 @@ function findingLabel(finding: Finding) {
 
 export function RetestsTab({ taskId }: { taskId: string }) {
   const [page, setPage] = React.useState(1);
-  const [data, setData] = React.useState<FindingsPage | null>(null);
+  const [severity, setSeverity] = React.useState<"all" | Severity>("all");
+  const [search, setSearch] = React.useState("");
+  const [query, setQuery] = React.useState("");
+  const [data, setData] = React.useState<
+    (FindingsPage & { taskId: string; severity: "all" | Severity; query: string }) | null
+  >(null);
   const [selectedId, setSelectedId] = React.useState("");
   const [error, setError] = React.useState("");
   const [refreshVersion, setRefreshVersion] = React.useState(0);
   const refresh = React.useCallback(() => setRefreshVersion((version) => version + 1), []);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Filter changes restart pagination.
+  React.useEffect(() => {
+    setPage(1);
+  }, [severity, query]);
 
   // Only this task's own findings, including those without graph nodes.
   // Fetch history only for the selection, and wait for each poll to finish.
@@ -38,14 +51,21 @@ export function RetestsTab({ taskId }: { taskId: string }) {
     let timer: ReturnType<typeof setTimeout>;
     async function load() {
       try {
-        const result = await api.findingsPage({ task: taskId, page, pageSize: PAGE_SIZE, sort: "time" });
+        const result = await api.findingsPage({
+          task: taskId,
+          page,
+          pageSize: PAGE_SIZE,
+          severity: severity === "all" ? undefined : severity,
+          query: query || undefined,
+          sort: "severity",
+        });
         if (disposed) return;
         const lastPage = Math.max(1, Math.ceil(result.total / PAGE_SIZE));
         if (page > lastPage) {
           setPage(lastPage);
           return;
         }
-        setData(result);
+        setData({ ...result, taskId, severity, query });
         setSelectedId((current) =>
           result.items.some((finding) => finding.id === current) ? current : (result.items[0]?.id ?? ""),
         );
@@ -62,14 +82,54 @@ export function RetestsTab({ taskId }: { taskId: string }) {
       disposed = true;
       clearTimeout(timer);
     };
-  }, [taskId, page, refreshVersion]);
+  }, [taskId, page, refreshVersion, severity, query]);
 
-  const loaded = data?.page === page;
+  const loaded = data?.page === page && data.taskId === taskId && data.severity === severity && data.query === query;
   const findings = loaded ? data.items : [];
   const selected = findings.find((finding) => finding.id === selectedId);
+  const hasFilters = severity !== "all" || !!query;
 
   return (
     <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <ToggleGroup
+          type="single"
+          value={severity}
+          onValueChange={(value) => value && setSeverity(value as "all" | Severity)}
+          variant="outline"
+          size="sm"
+          spacing={0}
+        >
+          {SEVERITY_FILTER_OPTIONS.map(([val, label]) => (
+            <ToggleGroupItem key={val} value={val} aria-label={`Filter by ${label} severity`}>
+              {label}
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
+        <form
+          className="flex w-full items-center gap-2 sm:w-auto"
+          onSubmit={(event) => {
+            event.preventDefault();
+            setQuery(search.trim());
+          }}
+        >
+          <InputGroup className="flex-1 sm:w-72">
+            <InputGroupInput
+              type="search"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Search findings content"
+              aria-label="Search findings content"
+            />
+            <InputGroupAddon>
+              <SearchIcon aria-hidden="true" />
+            </InputGroupAddon>
+          </InputGroup>
+          <Button type="submit" size="sm" aria-label="Search">
+            Search
+          </Button>
+        </form>
+      </div>
       {error ? (
         <Alert variant="destructive">
           <AlertDescription>
@@ -83,8 +143,8 @@ export function RetestsTab({ taskId }: { taskId: string }) {
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(16rem,22rem)_minmax(0,1fr)]">
         <Card className="min-w-0">
           <CardHeader>
-            <CardTitle>Select Finding{data ? ` · ${data.total}` : ""}</CardTitle>
-            <CardDescription>View retest records for findings in this task, or start a new retest.</CardDescription>
+            <CardTitle>Select findings{loaded ? ` · ${data.total}` : ""}</CardTitle>
+            <CardDescription>View retest records for this task's findings, or initiate a new retest.</CardDescription>
           </CardHeader>
           <CardContent className="flex max-h-[32rem] flex-col overflow-y-auto">
             {!loaded && !error ? <Skeleton className="h-24 w-full" /> : null}
@@ -109,18 +169,20 @@ export function RetestsTab({ taskId }: { taskId: string }) {
             {loaded && findings.length === 0 ? (
               <Empty>
                 <EmptyHeader>
-                  <EmptyTitle>No findings available for retest</EmptyTitle>
-                  <EmptyDescription>Once findings are discovered in this task, you can manually start retests here.</EmptyDescription>
+                  <EmptyTitle>{hasFilters ? "No findings under current filters" : "No findings available for retest"}</EmptyTitle>
+                  <EmptyDescription>
+                    {hasFilters ? "Please adjust risk level or search keywords." : "After this task discovers findings, you can manually initiate a retest here."}
+                  </EmptyDescription>
                 </EmptyHeader>
               </Empty>
             ) : null}
           </CardContent>
-          {data && data.total > PAGE_SIZE ? (
+          {loaded && data.total > PAGE_SIZE ? (
             <CardFooter className="justify-between gap-2">
               <Button
                 variant="outline"
                 size="icon-sm"
-                aria-label="Previous findings page"
+                aria-label="Previous page findings"
                 disabled={page === 1}
                 onClick={() => setPage(page - 1)}
               >
@@ -132,7 +194,7 @@ export function RetestsTab({ taskId }: { taskId: string }) {
               <Button
                 variant="outline"
                 size="icon-sm"
-                aria-label="Next findings page"
+                aria-label="Next page findings"
                 disabled={page * PAGE_SIZE >= data.total}
                 onClick={() => setPage(page + 1)}
               >
@@ -148,7 +210,7 @@ export function RetestsTab({ taskId }: { taskId: string }) {
                 <h2 className="min-w-0 flex-1 break-words font-medium">{findingLabel(selected)}</h2>
                 <Button asChild variant="ghost" size="sm">
                   <Link href={`/function/findings/detail?id=${selected.finding_id || selected.id}`}>
-                    Finding Details <ArrowUpRightIcon data-icon="inline-end" />
+                    Finding details <ArrowUpRightIcon data-icon="inline-end" />
                   </Link>
                 </Button>
               </div>

@@ -5,11 +5,13 @@ import (
 	"strings"
 )
 
-// This file renders HTML bodies for email notifications. Inline styles + simple layout are used intentionally instead of modern CSS:
-// email clients (especially Outlook and enterprise webmail clients) vary wildly in support for <style> blocks and flex/grid,
-// making inline styles the only approach that renders consistently everywhere.
+// This file renders HTML email bodies. Inline styles and simple table-like
+// layout are used intentionally instead of modern CSS: mail clients (especially
+// Outlook and some enterprise providers) have inconsistent support for <style>
+// blocks and flex/grid, while inline styles are the most portable.
 
-// htmlSeverityColor returns the accent color for a severity level, used for the left border bar and labels.
+// htmlSeverityColor returns the accent color for a severity level, used for the
+// left bar and heading.
 func htmlSeverityColor(severity string) string {
 	switch severity {
 	case "critical":
@@ -49,13 +51,13 @@ func htmlBody(m Message, maxRunes int) string {
 	return TruncateHTML(b.String(), maxRunes)
 }
 
-// htmlBatchIntro renders the opening of a digest email: item count and severity breakdown.
+// htmlBatchIntro renders the digest header: count and severity distribution.
 func htmlBatchIntro(m Message) string {
 	var b strings.Builder
 	if m.WindowMinutes > 0 {
-		fmt.Fprintf(&b, `<h2 style="font-size:16px;margin:0 0 4px;">%d new vulnerabilities in the last %d minutes</h2>`, len(m.Items), m.WindowMinutes)
+		fmt.Fprintf(&b, `<h2 style="font-size:16px;margin:0 0 4px;">%d new findings in the last %d minutes</h2>`, len(m.Items), m.WindowMinutes)
 	} else {
-		fmt.Fprintf(&b, `<h2 style="font-size:16px;margin:0 0 4px;">%d new vulnerabilities</h2>`, len(m.Items))
+		fmt.Fprintf(&b, `<h2 style="font-size:16px;margin:0 0 4px;">%d new findings</h2>`, len(m.Items))
 	}
 	counts := map[string]int{}
 	for _, it := range m.Items {
@@ -74,8 +76,8 @@ func htmlBatchIntro(m Message) string {
 	return b.String()
 }
 
-// htmlItem renders a single vulnerability. full=true includes summary and detail link (single-item push);
-// full=false compresses it into a compact block (digest list).
+// htmlItem renders a single finding. full=true includes summary and link
+// (single push), false renders a compact line (digest list).
 func htmlItem(it Item, full bool) string {
 	color := htmlSeverityColor(it.Severity)
 	var b strings.Builder
@@ -103,7 +105,7 @@ func htmlItem(it Item, full bool) string {
 	}
 
 	if it.IsStatusChange() {
-		fmt.Fprintf(&b, `<div><b>Status Change</b>: %s → %s</div>`,
+		fmt.Fprintf(&b, `<div><b>Status change</b>: %s → %s</div>`,
 			htmlEscape(StatusLabel(it.FromStatus)), htmlEscape(StatusLabel(it.ToStatus)))
 	}
 	if it.VulnClass != "" && it.VulnClass != it.Title() {
@@ -116,14 +118,15 @@ func htmlItem(it Item, full bool) string {
 		fmt.Fprintf(&b, `<div><b>Summary</b>: %s</div>`, htmlEscape(s))
 	}
 	if it.DetailURL != "" {
-		fmt.Fprintf(&b, `<div style="margin-top:6px;"><a href="%s" style="color:#1677ff;">View Details</a></div>`, htmlEscapeAttr(it.DetailURL))
+		fmt.Fprintf(&b, `<div style="margin-top:6px;"><a href="%s" style="color:#1677ff;">View details</a></div>`, htmlEscapeAttr(it.DetailURL))
 	}
 	b.WriteString(`</div>`)
 	return b.String()
 }
 
-// htmlEscape escapes HTML text content. Vulnerability titles and summaries come from targets under test and model output,
-// which are untrusted—failing to escape them would allow arbitrary HTML (including external tracking images) to be injected into emails.
+// htmlEscape escapes HTML text content. Finding titles and summaries come from
+// targets and model output and are untrusted; without escaping, arbitrary HTML
+// (including remote images) could be injected into email.
 func htmlEscape(s string) string {
 	s = strings.ReplaceAll(s, "&", "&amp;")
 	s = strings.ReplaceAll(s, "<", "&lt;")
@@ -131,8 +134,8 @@ func htmlEscape(s string) string {
 	return s
 }
 
-// htmlEscapeAttr escapes HTML attribute values (escaping quotes in addition to text escaping
-// to prevent quotes inside a URL from prematurely closing the href attribute).
+// htmlEscapeAttr escapes HTML attribute values (adds quote escaping on top of
+// text escaping to prevent quotes in URLs from closing the href attribute).
 func htmlEscapeAttr(s string) string {
 	s = htmlEscape(s)
 	s = strings.ReplaceAll(s, "\"", "&quot;")

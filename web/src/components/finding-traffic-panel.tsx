@@ -4,6 +4,7 @@ import * as React from "react";
 
 import { ArrowDownIcon, ArrowUpIcon, PlusIcon } from "lucide-react";
 import { toast } from "sonner";
+import { useTranslation } from "react-i18next";
 
 import { TrafficEvidenceViewer } from "@/components/traffic-evidence-viewer";
 import { TrafficPickerDialog } from "@/components/traffic-picker-dialog";
@@ -28,9 +29,16 @@ import { api } from "@/lib/api";
 import type { FindingTraffic, FindingTrafficBinding, TrafficEvidenceRole } from "@/lib/types";
 
 const ROLES: Record<TrafficEvidenceRole, string> = {
-  baseline: "Baseline Control",
-  proof: "Exploit Proof",
-  verification: "Follow-Up Verification",
+  baseline: "baseline",
+  proof: "proof",
+  verification: "verification",
+  supporting: "supporting",
+};
+
+const ROLE_LABELS: Record<TrafficEvidenceRole, string> = {
+  baseline: "Baseline",
+  proof: "Vulnerability Proof",
+  verification: "Supplementary Verification",
   supporting: "Supporting Evidence",
 };
 
@@ -45,6 +53,7 @@ export function FindingTrafficPanel({
   readOnly?: boolean;
   onChanged: () => void;
 }) {
+  const { t } = useTranslation();
   const [data, setData] = React.useState<FindingTraffic | null>(null);
   const [error, setError] = React.useState("");
   const [adding, setAdding] = React.useState(false);
@@ -54,7 +63,6 @@ export function FindingTrafficPanel({
   const [note, setNote] = React.useState("");
   const [busy, setBusy] = React.useState(false);
   const [reload, setReload] = React.useState(0);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: retry token intentionally refreshes this request.
   React.useEffect(() => {
     let active = true;
     setData(null);
@@ -78,7 +86,7 @@ export function FindingTrafficPanel({
       setData(await action());
       setEditing(null);
       onChanged();
-      toast.success("Traffic evidence updated");
+      toast.success(t("traffic_panel.updated"));
     } catch (e) {
       toast.error((e as Error).message);
       setReload((n) => n + 1);
@@ -99,17 +107,17 @@ export function FindingTrafficPanel({
       <Card>
         <CardHeader>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <CardTitle>Linked Traffic {data ? `(${data.bindings.length})` : ""}</CardTitle>
+            <CardTitle>{t("traffic_panel.title", { count: data ? data.bindings.length : 0 })}</CardTitle>
             {!readOnly ? (
               <Button variant="outline" size="sm" disabled={!data || busy} onClick={() => setAdding(true)}>
                 <PlusIcon data-icon="inline-start" />
-                Bind Traffic
+                {t("traffic_panel.bind_traffic")}
               </Button>
             ) : (
-              <Badge variant="outline">Inherited Evidence · Read-Only</Badge>
+              <Badge variant="outline">{t("traffic_panel.inherited_readonly")}</Badge>
             )}
           </div>
-          <CardDescription>Organize requests and responses in reproduction order. Bound evidence is preserved even after raw traffic is purged.</CardDescription>
+          <CardDescription>{t("traffic_panel.desc")}</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
           {error ? (
@@ -117,7 +125,7 @@ export function FindingTrafficPanel({
               <AlertDescription>
                 {error}
                 <Button variant="link" onClick={() => setReload((n) => n + 1)}>
-                  Retry
+                  {t("common.retry")}
                 </Button>
               </AlertDescription>
             </Alert>
@@ -127,8 +135,8 @@ export function FindingTrafficPanel({
           ) : data.bindings.length === 0 ? (
             <Empty>
               <EmptyHeader>
-                <EmptyTitle>No linked traffic yet</EmptyTitle>
-                <EmptyDescription>Bind baseline control, exploit proof, and follow-up verification requests.</EmptyDescription>
+                <EmptyTitle>{t("traffic_panel.no_traffic")}</EmptyTitle>
+                <EmptyDescription>{t("traffic_panel.no_traffic_desc")}</EmptyDescription>
               </EmptyHeader>
             </Empty>
           ) : (
@@ -136,12 +144,12 @@ export function FindingTrafficPanel({
               <div key={b.id} className="flex min-w-0 flex-col gap-2 rounded-md border p-3">
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge variant="outline">
-                    {index + 1}. {ROLES[b.role]}
+                    {index + 1}. {ROLE_LABELS[b.role]}
                   </Badge>
                   <Badge variant="secondary">
                     {b.snapshot.method} · {b.snapshot.status}
                   </Badge>
-                  <span className="text-xs text-muted-foreground">Evidence #{b.id}</span>
+                  <span className="text-xs text-muted-foreground">{t("traffic_panel.evidence", { id: b.id })}</span>
                 </div>
                 <Button
                   variant="link"
@@ -157,7 +165,7 @@ export function FindingTrafficPanel({
                   </span>
                   <div className="flex flex-wrap gap-1">
                     <Button variant="outline" size="sm" onClick={() => setPreview(b.id)}>
-                      View Packet
+                      {t("traffic_panel.view_packet")}
                     </Button>
                     {!readOnly ? (
                       <>
@@ -171,12 +179,12 @@ export function FindingTrafficPanel({
                             setNote(b.note);
                           }}
                         >
-                          Edit Note
+                          {t("traffic_panel.edit_note")}
                         </Button>
                         <Button
                           variant="ghost"
                           size="icon-sm"
-                          aria-label={`Move evidence ${b.id} up`}
+                          aria-label={t("traffic_panel.move_up", { id: b.id })}
                           disabled={busy || index === 0}
                           onClick={() => move(index, -1)}
                         >
@@ -185,7 +193,7 @@ export function FindingTrafficPanel({
                         <Button
                           variant="ghost"
                           size="icon-sm"
-                          aria-label={`Move evidence ${b.id} down`}
+                          aria-label={t("traffic_panel.move_down", { id: b.id })}
                           disabled={busy || index === data.bindings.length - 1}
                           onClick={() => move(index, 1)}
                         >
@@ -199,7 +207,7 @@ export function FindingTrafficPanel({
                             void mutate(() => api.removeFindingTraffic(findingId, b.id, data.version, contextTask))
                           }
                         >
-                          Unbind
+                          {t("traffic_panel.unbind")}
                         </Button>
                       </>
                     ) : null}
@@ -236,12 +244,12 @@ export function FindingTrafficPanel({
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Edit Traffic Evidence</DialogTitle>
-            <DialogDescription>Describe how this request/response pair supports the vulnerability conclusion.</DialogDescription>
+            <DialogTitle>{t("traffic_panel.edit_title")}</DialogTitle>
+            <DialogDescription>{t("traffic_panel.edit_desc")}</DialogDescription>
           </DialogHeader>
           <FieldGroup>
             <Field>
-              <FieldLabel htmlFor="evidence-role">Role</FieldLabel>
+              <FieldLabel htmlFor="evidence-role">{t("traffic_panel.purpose")}</FieldLabel>
               <Select value={role} onValueChange={(v) => setRole(v as TrafficEvidenceRole)}>
                 <SelectTrigger id="evidence-role">
                   <SelectValue />
@@ -250,7 +258,7 @@ export function FindingTrafficPanel({
                   <SelectGroup>
                     {Object.entries(ROLES).map(([value, label]) => (
                       <SelectItem key={value} value={value}>
-                        {label}
+                        {ROLE_LABELS[value as TrafficEvidenceRole]}
                       </SelectItem>
                     ))}
                   </SelectGroup>
@@ -258,13 +266,13 @@ export function FindingTrafficPanel({
               </Select>
             </Field>
             <Field>
-              <FieldLabel htmlFor="evidence-note">Evidence Note</FieldLabel>
+              <FieldLabel htmlFor="evidence-note">{t("traffic_panel.note_label")}</FieldLabel>
               <Textarea id="evidence-note" value={note} onChange={(e) => setNote(e.target.value)} />
             </Field>
           </FieldGroup>
           <DialogFooter>
             <Button variant="outline" disabled={busy} onClick={() => setEditing(null)}>
-              Cancel
+              {t("common.cancel")}
             </Button>
             <Button
               disabled={busy || !editing || !data}
@@ -275,7 +283,7 @@ export function FindingTrafficPanel({
                   );
               }}
             >
-              Save Note
+              {t("traffic_panel.save_note")}
             </Button>
           </DialogFooter>
         </DialogContent>

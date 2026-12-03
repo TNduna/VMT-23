@@ -13,37 +13,39 @@ import (
 	"github.com/TNduna/VMT-23/db"
 )
 
-// Rendering for Findings page "Export": renders a batch of findings table rows into summary Markdown,
-// single-finding Markdown, or CSV. JSON is serialized directly via DTO in the server layer.
+// Rendering for the findings page "Export": renders a batch of finding rows as a
+// summary Markdown report, single-finding Markdown, or CSV. JSON is serialized
+// directly by the server layer from DTOs, not here.
 
-// sortFindingsForExport sorts by severity descending, then by creation time descending, matching the summary report grouping.
+// sortFindingsForExport sorts by severity descending, then by time descending,
+// consistent with summary report grouping.
 func sortFindingsForExport(fs []*db.DBFinding) {
 	sort.SliceStable(fs, func(i, j int) bool {
 		ri, rj := sevRank[fs[i].Severity], sevRank[fs[j].Severity]
 		if ri != rj {
-			return ri < rj // lower sevRank means higher severity
+			return ri < rj // smaller sevRank means higher severity
 		}
 		return fs[i].CreatedAt.After(fs[j].CreatedAt)
 	})
 }
 
-// findingTitle returns a readable title for a finding: Name -> VulnClass -> "Uncategorized".
+// findingTitle returns a readable finding title: name -> vuln class -> "Uncategorized".
 func findingTitle(f *db.DBFinding) string {
 	return nz(f.Name, nz(f.VulnClass, "Uncategorized"))
 }
 
-// FindingsMarkdown consolidates a batch of findings into a summary report (summary + grouped by severity,
-// each containing category/status/task/evidence/detailed report).
+// FindingsMarkdown renders a batch of findings into one summary report (overview +
+// grouping by severity, with type/status/task/evidence/detailed report per item).
 func FindingsMarkdown(fs []*db.DBFinding, generatedAt time.Time) string {
 	items := append([]*db.DBFinding(nil), fs...)
 	sortFindingsForExport(items)
 
 	var b strings.Builder
-	b.WriteString("# Vulnerability Findings Summary Report\n\n")
-	fmt.Fprintf(&b, "- **Generated At**: %s\n", generatedAt.Format("2006-01-02 15:04:05"))
-	fmt.Fprintf(&b, "- **Total Findings**: %d\n\n", len(items))
+	b.WriteString("# Findings Summary Report\n\n")
+	fmt.Fprintf(&b, "- **Generated at**: %s\n", generatedAt.Format("2006-01-02 15:04:05"))
+	fmt.Fprintf(&b, "- **Total findings**: %d\n\n", len(items))
 
-	// Summary: count by severity.
+	// Summary: counts per severity level.
 	counts := map[string]int{}
 	for _, f := range items {
 		counts[f.Severity]++
@@ -55,24 +57,27 @@ func FindingsMarkdown(fs []*db.DBFinding, generatedAt time.Time) string {
 	} {
 		fmt.Fprintf(&b, "| %s | %d |\n", s.label, counts[s.key])
 	}
+	if counts["unassessed"] > 0 {
+		fmt.Fprintf(&b, "| Unassessed | %d |\n", counts["unassessed"])
+	}
 	b.WriteString("\n")
 
 	if len(items) == 0 {
-		b.WriteString("_No matching vulnerabilities._\n")
+		b.WriteString("_No matching findings._\n")
 		return b.String()
 	}
 
-	b.WriteString("## Vulnerability Details\n\n")
+	b.WriteString("## Finding Details\n\n")
 	for i, f := range items {
 		fmt.Fprintf(&b, "### %d. [%s] %s\n\n", i+1, strings.ToUpper(nz(f.Severity, "info")), findingTitle(f))
 		if f.VulnClass != "" {
-			fmt.Fprintf(&b, "- **Category**: %s\n", f.VulnClass)
+			fmt.Fprintf(&b, "- **Type**: %s\n", f.VulnClass)
 		}
 		fmt.Fprintf(&b, "- **Status**: %s\n", nz(f.Status, "pending"))
 		if desc := strings.TrimSpace(f.TaskDescription); desc != "" {
 			fmt.Fprintf(&b, "- **Task**: %s\n", desc)
 		}
-		fmt.Fprintf(&b, "- **Discovered At**: %s\n\n", f.CreatedAt.Format("2006-01-02 15:04:05"))
+		fmt.Fprintf(&b, "- **Discovered at**: %s\n\n", f.CreatedAt.Format("2006-01-02 15:04:05"))
 		if s := strings.TrimSpace(f.Summary); s != "" {
 			fmt.Fprintf(&b, "%s\n\n", s)
 		}
@@ -80,7 +85,7 @@ func FindingsMarkdown(fs []*db.DBFinding, generatedAt time.Time) string {
 			fmt.Fprintf(&b, "**Evidence:**\n\n```\n%s\n```\n\n", e)
 		}
 		if rep := strings.TrimSpace(f.Report); rep != "" {
-			b.WriteString("**Detailed Report:**\n\n")
+			b.WriteString("**Detailed report:**\n\n")
 			b.WriteString(rep)
 			b.WriteString("\n\n")
 		}
@@ -90,20 +95,21 @@ func FindingsMarkdown(fs []*db.DBFinding, generatedAt time.Time) string {
 	return b.String()
 }
 
-// SingleFindingMarkdown renders a single finding as a standalone Markdown document (used for "one file per finding" packaging).
+// SingleFindingMarkdown renders a single finding as a standalone Markdown document
+// (used for "one finding per file" packaging).
 func SingleFindingMarkdown(f *db.DBFinding, generatedAt time.Time) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# [%s] %s\n\n", strings.ToUpper(nz(f.Severity, "info")), findingTitle(f))
 	if f.VulnClass != "" {
-		fmt.Fprintf(&b, "- **Category**: %s\n", f.VulnClass)
+		fmt.Fprintf(&b, "- **Type**: %s\n", f.VulnClass)
 	}
 	fmt.Fprintf(&b, "- **Severity**: %s\n", nz(f.Severity, "info"))
 	fmt.Fprintf(&b, "- **Status**: %s\n", nz(f.Status, "pending"))
 	if desc := strings.TrimSpace(f.TaskDescription); desc != "" {
 		fmt.Fprintf(&b, "- **Task**: %s\n", desc)
 	}
-	fmt.Fprintf(&b, "- **Discovered At**: %s\n", f.CreatedAt.Format("2006-01-02 15:04:05"))
-	fmt.Fprintf(&b, "- **Generated At**: %s\n\n", generatedAt.Format("2006-01-02 15:04:05"))
+	fmt.Fprintf(&b, "- **Discovered at**: %s\n", f.CreatedAt.Format("2006-01-02 15:04:05"))
+	fmt.Fprintf(&b, "- **Generated at**: %s\n\n", generatedAt.Format("2006-01-02 15:04:05"))
 	if s := strings.TrimSpace(f.Summary); s != "" {
 		fmt.Fprintf(&b, "## Overview\n\n%s\n\n", s)
 	}
@@ -121,18 +127,22 @@ func SingleFindingMarkdown(f *db.DBFinding, generatedAt time.Time) string {
 
 var unsafeFilenameChars = regexp.MustCompile(`[^\p{Han}\p{L}\p{N}._-]+`)
 
-// FindingFilename generates a safe .md filename for "one file per finding" export, e.g.
-// `critical_SQL_Injection_#123.md`. Strips path separators and control characters to avoid invalid zip paths.
+// FindingFilename generates a safe .md filename for "one finding per file"
+// packaging, e.g. `critical_SQLi_#123.md`. Path separators and control characters
+// are removed to avoid invalid paths inside the archive.
 func FindingFilename(f *db.DBFinding) string {
 	sev := nz(f.Severity, "info")
 	title := findingTitle(f)
 	name := fmt.Sprintf("%s_%s_#%d", sev, title, f.ID)
+	if f.ExportCaseID > 0 {
+		name = fmt.Sprintf("case_%d_%s_%s", f.ExportCaseID, sev, title)
+	}
 	name = unsafeFilenameChars.ReplaceAllString(name, "_")
 	name = strings.Trim(name, "._")
 	if name == "" {
 		name = fmt.Sprintf("finding_%d", f.ID)
 	}
-	// Defensive: strip another path layer to prevent zip slip.
+	// Defensive: strip any remaining path components to prevent zip slip.
 	name = path.Base(name)
 	if len(name) > 120 {
 		name = name[:120]
@@ -140,8 +150,8 @@ func FindingFilename(f *db.DBFinding) string {
 	return name + ".md"
 }
 
-// FindingsCSV renders a batch of findings as CSV (with UTF-8 BOM for proper Excel encoding).
-// Excludes full report/evidence text, keeping only summary fields; use Markdown/JSON export for full text.
+// FindingsCSV renders a batch of findings as CSV (with UTF-8 BOM for Excel compatibility).
+// It does not include full report/evidence bodies, only summary fields; use Markdown/JSON export for full content.
 func FindingsCSV(fs []*db.DBFinding) []byte {
 	items := append([]*db.DBFinding(nil), fs...)
 	sortFindingsForExport(items)
@@ -149,10 +159,14 @@ func FindingsCSV(fs []*db.DBFinding) []byte {
 	var buf bytes.Buffer
 	buf.WriteString("\xEF\xBB\xBF") // UTF-8 BOM
 	w := csv.NewWriter(&buf)
-	_ = w.Write([]string{"ID", "Name", "Category", "Severity", "Status", "Task", "Discovered At", "Summary", "Traffic Evidence Count", "Traffic Evidence IDs"})
+	_ = w.Write([]string{"ID", "Name", "Type", "Severity", "Status", "Task", "Discovered at", "Summary", "Traffic evidence count", "Traffic evidence IDs"})
 	for _, f := range items {
+		id := fmt.Sprintf("%d", f.ID)
+		if f.ExportCaseID > 0 {
+			id = fmt.Sprintf("case:%d", f.ExportCaseID)
+		}
 		_ = w.Write([]string{
-			fmt.Sprintf("%d", f.ID),
+			id,
 			findingTitle(f),
 			f.VulnClass,
 			nz(f.Severity, "info"),
@@ -181,13 +195,13 @@ func findingTrafficMarkdown(f *db.DBFinding, attachments bool) string {
 		return ""
 	}
 	var out strings.Builder
-	out.WriteString("\n## Linked Traffic Evidence\n\n")
-	fmt.Fprintf(&out, "Evidence Version: %d; Bound Items: %d.\n\n", f.EvidenceVersion, len(f.TrafficBindings))
+	out.WriteString("\n## Related Traffic Evidence\n\n")
+	fmt.Fprintf(&out, "Evidence version: %d; bound items: %d.\n\n", f.EvidenceVersion, len(f.TrafficBindings))
 	if stale {
-		out.WriteString("Evidence has changed; detailed report is pending update.\n\n")
+		out.WriteString("Evidence has changed; the detailed report is pending update.\n\n")
 	}
 	for i, b := range f.TrafficBindings {
-		fmt.Fprintf(&out, "%d. **Evidence #%d · %s** — `%s %s`, Status %d\n", i+1, b.ID, b.Role, b.Snapshot.Method, strings.ReplaceAll(b.Snapshot.URL, "`", "%60"), b.Snapshot.Status)
+		fmt.Fprintf(&out, "%d. **Evidence #%d · %s** — `%s %s`, status %d\n", i+1, b.ID, b.Role, b.Snapshot.Method, strings.ReplaceAll(b.Snapshot.URL, "`", "%60"), b.Snapshot.Status)
 		if b.Note != "" {
 			fmt.Fprintf(&out, "   %s\n", strings.ReplaceAll(b.Note, "\n", "\n   "))
 		}

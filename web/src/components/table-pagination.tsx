@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { useTranslation } from "react-i18next";
 
 import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
 
@@ -38,6 +39,7 @@ export function TablePagination({
   onPageSizeChange,
   pageSizeOptions = [10, 20, 50],
 }: TablePaginationProps) {
+  const { t } = useTranslation();
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const safePage = Math.min(Math.max(1, page), totalPages);
   const from = total === 0 ? 0 : (safePage - 1) * pageSize + 1;
@@ -64,13 +66,13 @@ export function TablePagination({
             ))}
           </SelectContent>
         </Select>
-        <span>/ page</span>
+        <span>{t("pagination.per_page")}</span>
         {total > 0 ? (
           <span className="tabular-nums">
-            {from}–{to} of {total}
+            {from}–{to} {t("pagination.of")} {total} {t("pagination.items")}
           </span>
         ) : (
-          <span>0 total</span>
+          <span>{t("pagination.zero_items")}</span>
         )}
       </div>
 
@@ -83,7 +85,7 @@ export function TablePagination({
                 size="icon-sm"
                 disabled={safePage === 1}
                 onClick={() => onPageChange(safePage - 1)}
-                aria-label="Previous page"
+                aria-label={t("pagination.prev_page")}
               >
                 <ChevronLeftIcon className="size-4" />
               </Button>
@@ -112,7 +114,7 @@ export function TablePagination({
                 size="icon-sm"
                 disabled={safePage === totalPages}
                 onClick={() => onPageChange(safePage + 1)}
-                aria-label="Next page"
+                aria-label={t("pagination.next_page")}
               >
                 <ChevronRightIcon className="size-4" />
               </Button>

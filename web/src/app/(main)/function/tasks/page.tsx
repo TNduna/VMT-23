@@ -24,6 +24,8 @@ import {
   ChevronRightIcon,
   EyeIcon,
   FolderInputIcon,
+  GlobeIcon,
+  GlobeOffIcon,
   GripVerticalIcon,
   Loader2Icon,
   PaperclipIcon,
@@ -36,6 +38,7 @@ import {
   SaveIcon,
   SearchIcon,
   SlidersHorizontalIcon,
+  TablePropertiesIcon,
   StarIcon,
   TagsIcon,
   Trash2Icon,
@@ -43,12 +46,16 @@ import {
   XIcon,
 } from "lucide-react";
 import { toast } from "sonner";
+import { useTranslation } from "react-i18next";
 
 import { AssetInterceptRulesEditor } from "@/components/asset-intercept-rules-editor";
+import { DateSelect } from "@/components/date-select";
+import { RemarkEditor } from "@/components/remark-editor";
 import { StatusBadge } from "@/components/status-badge";
 import { TablePagination } from "@/components/table-pagination";
 import { TaskLLMProfileChain } from "@/components/task-llm-profile-chain";
 import { TaskTemplateControls } from "@/components/task-template-controls";
+import { TimeSelect } from "@/components/time-select";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -64,7 +71,11 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
 import {
   Combobox,
   ComboboxChip,
@@ -86,7 +97,12 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyTitle,
+} from "@/components/ui/empty";
 import {
   Field,
   FieldContent,
@@ -97,11 +113,26 @@ import {
   FieldSet,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from "@/components/ui/item";
+import {
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemGroup,
+  ItemMedia,
+  ItemTitle,
+} from "@/components/ui/item";
 import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import {
   Sheet,
   SheetClose,
@@ -114,13 +145,30 @@ import {
 } from "@/components/ui/sheet";
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { api } from "@/lib/api";
-import { getLocalStorageValue, setLocalStorageValue } from "@/lib/local-storage.client";
-import { type SortDirection, useStoredSortPreference } from "@/lib/sort-preference";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import { api, type ScheduleInput } from "@/lib/api";
+import {
+  getLocalStorageValue,
+  setLocalStorageValue,
+} from "@/lib/local-storage.client";
+import {
+  type SortDirection,
+  useStoredSortPreference,
+} from "@/lib/sort-preference";
 import type {
   AssetInterceptRuleInput,
   ChatAttachment,
@@ -134,6 +182,11 @@ import type {
   TaskCategory,
   TaskStatus,
 } from "@/lib/types";
+import {
+  MAX_TASK_REMARK_RUNES,
+  MAX_TASK_WORKER_COUNT,
+  parseWorkerCountInput,
+} from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 // fmtBytes renders a human file size for the upload manifest.
@@ -145,28 +198,31 @@ function fmtBytes(n: number): string {
 
 // UPLOAD_MARKER labels the auto-appended block of uploaded-file paths inside the task
 // description, so re-uploads append under the same block instead of adding a new header.
-const UPLOAD_MARKER = "[Uploaded Files (Absolute Paths)]";
+const UPLOAD_MARKER = "[Uploaded files (absolute paths)]";
 
 // appendUploads folds newly-uploaded files' ABSOLUTE paths into the description as a
 // Read/Bash-friendly manifest — the worker opens them by path. Keeps one marked block:
 // first upload adds the header, later uploads append bullets under it.
 function appendUploads(desc: string, atts: ChatAttachment[]): string {
-  const bullets = atts.map((a) => `- ${a.abs ?? a.path} (${fmtBytes(a.size)})`).join("\n");
+  const bullets = atts
+    .map((a) => `- ${a.abs ?? a.path} (${fmtBytes(a.size)})`)
+    .join("\n");
   if (desc.includes(UPLOAD_MARKER)) {
     return `${desc.replace(/\s*$/, "")}\n${bullets}\n`;
   }
   const head = desc.trim() ? `${desc.replace(/\s*$/, "")}\n\n` : "";
-  return `${head}${UPLOAD_MARKER} workers can open these by path using Read/Bash:\n${bullets}\n`;
+  return `${head}${UPLOAD_MARKER} Workers can open by path via Read/Bash:\n${bullets}\n`;
 }
 
 // POLL_MS is the task-list refresh interval. Task state moves on the server (planner /
-// worker), so the list has to be pulled; 10s is plenty for status / progress / token changes.
+// worker), so the list has to be pulled; 10s is plenty for status / 进度 / token 变化.
 const POLL_MS = 10_000;
 const MAX_SOURCE_TASKS = 8;
 
 // fmtTokens renders a compact token count (1234 → 1.2k, 2_000_000 → 2M).
 function fmtTokens(n: number): string {
-  if (n >= 1_000_000) return (n / 1_000_000).toFixed(n >= 10_000_000 ? 0 : 1) + "M";
+  if (n >= 1_000_000)
+    return (n / 1_000_000).toFixed(n >= 10_000_000 ? 0 : 1) + "M";
   if (n >= 1000) return (n / 1000).toFixed(n >= 10000 ? 0 : 1) + "k";
   return String(n);
 }
@@ -184,19 +240,20 @@ function fmtDuration(sec: number): string {
   return `${s}s`;
 }
 
-// taskDuration is the task's run duration in seconds: created → now while running,
-// created → completion for a finished task, else created → last activity. 0 when it
-// never ran (no activity yet).
+// taskDuration counts only active execution segments. A live segment ticks locally;
+// paused, queued, and terminal tasks stay fixed at their persisted active total.
 function taskDuration(task: Task, nowSec: number): number {
-  const start = task.created_unix ?? 0;
-  if (!start) return 0;
-  const end =
-    task.status === "running"
-      ? nowSec
-      : task.completed_unix && task.completed_unix > 0
-        ? task.completed_unix
-        : (task.last_activity_unix ?? 0);
-  return end > start ? end - start : 0;
+  const active = Math.max(0, Math.floor(task.active_run_seconds ?? 0));
+  const segmentStart = task.run_segment_started_unix ?? 0;
+  if (
+    task.status === "running" &&
+    !task.paused &&
+    !task.queued &&
+    segmentStart > 0
+  ) {
+    return active + Math.max(0, Math.floor(nowSec - segmentStart));
+  }
+  return active;
 }
 
 // deleteDetails takes only the countable part of the result so callers can pass an
@@ -205,18 +262,25 @@ type DeleteCounts = Omit<DeleteTaskResult, "deleted" | "cleanup_warning">;
 
 function deleteDetails(result: DeleteCounts): string[] {
   const details: string[] = [];
-  if (result.assets_deleted > 0) details.push(`deleted ${result.assets_deleted} asset(s)`);
-  if (result.assets_detached > 0) details.push(`detached ${result.assets_detached} shared asset(s)`);
-  if (result.traffic_deleted > 0) details.push(`deleted ${result.traffic_deleted} traffic record(s)`);
-  if (result.files_deleted) details.push("deleted task files");
-  if (result.findings_deleted > 0) details.push(`deleted ${result.findings_deleted} finding(s)`);
-  if (result.llm_records_deleted > 0) details.push(`deleted ${result.llm_records_deleted} LLM record(s)`);
+  if (result.assets_deleted > 0)
+    details.push(`Deleted ${result.assets_deleted} assets`);
+  if (result.assets_detached > 0)
+    details.push(`Detached ${result.assets_detached} shared assets`);
+  if (result.traffic_deleted > 0)
+    details.push(`Deleted ${result.traffic_deleted} traffic records`);
+  if (result.files_deleted) details.push("Deleted task files");
+  if (result.findings_deleted > 0)
+    details.push(`Deleted ${result.findings_deleted} findings`);
+  if (result.llm_records_deleted > 0)
+    details.push(`Deleted ${result.llm_records_deleted} LLM request/response records`);
   return details;
 }
 
 function deleteSummary(result: DeleteTaskResult): string {
   const details = deleteDetails(result);
-  return details.length > 0 ? `Task deleted (${details.join(", ")})` : "Task deleted";
+  return details.length > 0
+    ? `Task deleted (${details.join(", ")})`
+    : "Task deleted";
 }
 
 // fmtDateTime renders a unix-seconds timestamp as a compact local date-time
@@ -233,19 +297,25 @@ const STATUS_OPTIONS: { value: TaskStatus; label: string }[] = [
   { value: "queued", label: "Queued" },
   { value: "running", label: "Running" },
   { value: "paused", label: "Paused" },
-  { value: "done", label: "Completed" },
+  { value: "done", label: "Done" },
   { value: "failed", label: "Failed" },
-  { value: "timeout", label: "Timed Out" },
+  { value: "timeout", label: "Timed out" },
 ];
 
-// Select does not accept an empty string value, so "Uncategorized" uses this sentinel value across filters, the create form, and bulk move,
-// and is translated back to `null` on submission.
+// Select 不接受空字符串 value,所以「无分类」在筛选器、新建表单和批量移动里
+// 统一用这个哨兵值,提交时再翻译成后端的 null。
 const UNCATEGORIZED_VALUE = "uncategorized";
 
-// Pausable = non-terminal and not paused, matching backend `applyTaskControlWithCause` gating
-// (done/failed/timeout are terminal); only `paused` can be resumed. Shared by inline buttons and bulk controls.
+// 可暂停 = 非终态且未暂停,与后端 applyTaskControlWithCause 的门控一致
+// (done/failed/timeout 为终态);paused 才可继续。行内按钮与批量控制共用此判断,
+// 两边不会出现一个可点、另一个不可点的分歧。
 const PAUSABLE_STATUSES = new Set<TaskStatus>(["created", "queued", "running"]);
-const ARCHIVABLE_STATUSES = new Set<TaskStatus>(["paused", "done", "failed", "timeout"]);
+const ARCHIVABLE_STATUSES = new Set<TaskStatus>([
+  "paused",
+  "done",
+  "failed",
+  "timeout",
+]);
 
 function taskControlAction(status: TaskStatus): "pause" | "resume" | null {
   if (status === "paused") return "resume";
@@ -255,18 +325,59 @@ function taskControlAction(status: TaskStatus): "pause" | "resume" | null {
 
 type TaskSortField = "id" | "created" | "duration" | "status";
 
-const TASK_SORT_FIELDS: readonly TaskSortField[] = ["id", "created", "duration", "status"];
-const TASK_SORT_PREFERENCE_KEY = "vmt23_task_list_sort";
-const TASK_FILTER_PREFERENCE_KEY = "vmt23_task_list_filters";
+const TASK_SORT_FIELDS: readonly TaskSortField[] = [
+  "id",
+  "created",
+  "duration",
+  "status",
+];
+const TASK_SORT_PREFERENCE_KEY = "CAUTIOUSMEMORY_task_list_sort";
+const TASK_FILTER_PREFERENCE_KEY = "CAUTIOUSMEMORY_task_list_filters";
+const TASK_COLUMNS_PREFERENCE_KEY = "CAUTIOUSMEMORY_task_list_columns";
+type TaskColumnKey =
+  | "id"
+  | "name"
+  | "remark"
+  | "description"
+  | "goal"
+  | "status"
+  | "progress"
+  | "findings"
+  | "inFlight"
+  | "created"
+  | "duration"
+  | "tokens";
+const TASK_COLUMNS: readonly { key: TaskColumnKey; label: string }[] = [
+  ["id", "ID"],
+  ["name", "Name"],
+  ["remark", "Remark"],
+  ["description", "Description"],
+  ["goal", "Goal"],
+  ["status", "Status"],
+  ["progress", "Goal progress"],
+  ["findings", "Findings"],
+  ["inFlight", "Running Worker"],
+  ["created", "Created time"],
+  ["duration", "Duration"],
+  ["tokens", "Token"],
+].map(([key, label]) => ({ key: key as TaskColumnKey, label }));
+const DEFAULT_TASK_COLUMNS = Object.fromEntries(
+  TASK_COLUMNS.map(({ key }) => [key, true]),
+) as Record<TaskColumnKey, boolean>;
 
-const TASK_STATUS_RANK = new Map(STATUS_OPTIONS.map((option, index) => [option.value, index]));
+const TASK_STATUS_RANK = new Map(
+  STATUS_OPTIONS.map((option, index) => [option.value, index]),
+);
 
 function taskIsPinned(task: Task): boolean {
   return task.pinned ?? Boolean(task.pinned_at);
 }
 
 function compareTaskIDs(left: string, right: string): number {
-  return left.localeCompare(right, undefined, { numeric: true, sensitivity: "base" });
+  return left.localeCompare(right, undefined, {
+    numeric: true,
+    sensitivity: "base",
+  });
 }
 
 function taskCreatedUnix(task: Task): number {
@@ -275,7 +386,13 @@ function taskCreatedUnix(task: Task): number {
   return Number.isNaN(parsed) ? 0 : Math.floor(parsed / 1000);
 }
 
-function compareTasks(left: Task, right: Task, field: TaskSortField, direction: SortDirection, nowSec: number): number {
+function compareTasks(
+  left: Task,
+  right: Task,
+  field: TaskSortField,
+  direction: SortDirection,
+  nowSec: number,
+): number {
   const leftPinned = taskIsPinned(left);
   const rightPinned = taskIsPinned(right);
   if (leftPinned !== rightPinned) return leftPinned ? -1 : 1;
@@ -292,7 +409,9 @@ function compareTasks(left: Task, right: Task, field: TaskSortField, direction: 
       compared = taskDuration(left, nowSec) - taskDuration(right, nowSec);
       break;
     case "status":
-      compared = (TASK_STATUS_RANK.get(left.status) ?? 0) - (TASK_STATUS_RANK.get(right.status) ?? 0);
+      compared =
+        (TASK_STATUS_RANK.get(left.status) ?? 0) -
+        (TASK_STATUS_RANK.get(right.status) ?? 0);
       break;
     default:
       compared = compareTaskIDs(left.id, right.id);
@@ -307,7 +426,9 @@ export default function TasksPage() {
   const [categories, setCategories] = React.useState<TaskCategory[]>([]);
   const [categoriesLoaded, setCategoriesLoaded] = React.useState(false);
   const [query, setQuery] = React.useState("");
-  const [statusFilter, setStatusFilter] = React.useState<TaskStatus | "all">("all");
+  const [statusFilter, setStatusFilter] = React.useState<TaskStatus | "all">(
+    "all",
+  );
   const [categoryFilter, setCategoryFilter] = React.useState("all");
   const [filtersHydrated, setFiltersHydrated] = React.useState(false);
   const [sortPreference, setSortPreference] = useStoredSortPreference(
@@ -319,21 +440,59 @@ export default function TasksPage() {
   const { field: sortField, direction: sortDirection } = sortPreference;
   const [page, setPage] = React.useState(1);
   const [pageSize, setPageSize] = React.useState(20);
-  const [nowSec, setNowSec] = React.useState(() => Math.floor(Date.now() / 1000));
-  const [batchControlling, setBatchControlling] = React.useState<"pause" | "resume" | null>(null);
+  const [nowSec, setNowSec] = React.useState(() =>
+    Math.floor(Date.now() / 1000),
+  );
+  const [batchControlling, setBatchControlling] = React.useState<
+    "pause" | "resume" | null
+  >(null);
   const [movingCategory, setMovingCategory] = React.useState(false);
+  const [visibleColumns, setVisibleColumns] =
+    React.useState<Record<TaskColumnKey, boolean>>(DEFAULT_TASK_COLUMNS);
+  React.useEffect(() => {
+    const raw = getLocalStorageValue(TASK_COLUMNS_PREFERENCE_KEY);
+    if (!raw) return;
+    try {
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      setVisibleColumns(
+        (current) =>
+          Object.fromEntries(
+            TASK_COLUMNS.map(({ key }) => [
+              key,
+              typeof parsed[key] === "boolean" ? parsed[key] : current[key],
+            ]),
+          ) as Record<TaskColumnKey, boolean>,
+      );
+    } catch {
+      // Ignore malformed saved preferences.
+    }
+  }, []);
+  React.useEffect(() => {
+    setLocalStorageValue(
+      TASK_COLUMNS_PREFERENCE_KEY,
+      JSON.stringify(visibleColumns),
+    );
+  }, [visibleColumns]);
 
   React.useEffect(() => {
     const raw = getLocalStorageValue(TASK_FILTER_PREFERENCE_KEY);
     if (raw) {
       try {
-        const parsed = JSON.parse(raw) as { status?: unknown; category?: unknown };
-        if (parsed.status === "all" || STATUS_OPTIONS.some((option) => option.value === parsed.status)) {
+        const parsed = JSON.parse(raw) as {
+          status?: unknown;
+          category?: unknown;
+        };
+        if (
+          parsed.status === "all" ||
+          STATUS_OPTIONS.some((option) => option.value === parsed.status)
+        ) {
           setStatusFilter(parsed.status as TaskStatus | "all");
         }
         if (
           typeof parsed.category === "string" &&
-          (parsed.category === "all" || parsed.category === UNCATEGORIZED_VALUE || /^\d+$/.test(parsed.category))
+          (parsed.category === "all" ||
+            parsed.category === UNCATEGORIZED_VALUE ||
+            /^\d+$/.test(parsed.category))
         ) {
           setCategoryFilter(parsed.category);
         }
@@ -356,7 +515,8 @@ export default function TasksPage() {
     const q = query.trim().toLowerCase();
     return tasks.filter((t) => {
       if (statusFilter !== "all" && t.status !== statusFilter) return false;
-      if (categoryFilter === UNCATEGORIZED_VALUE && t.category_id != null) return false;
+      if (categoryFilter === UNCATEGORIZED_VALUE && t.category_id != null)
+        return false;
       if (
         categoryFilter !== "all" &&
         categoryFilter !== UNCATEGORIZED_VALUE &&
@@ -376,14 +536,19 @@ export default function TasksPage() {
 
   const sortNowSec = sortField === "duration" ? nowSec : 0;
   const ordered = React.useMemo(() => {
-    return [...filtered].sort((left, right) => compareTasks(left, right, sortField, sortDirection, sortNowSec));
+    return [...filtered].sort((left, right) =>
+      compareTasks(left, right, sortField, sortDirection, sortNowSec),
+    );
   }, [filtered, sortDirection, sortField, sortNowSec]);
 
   const sortTasksBy = React.useCallback(
     (field: TaskSortField) => {
       setSortPreference((current) => {
         if (current.field !== field) return { field, direction: "desc" };
-        return { field, direction: current.direction === "asc" ? "desc" : "asc" };
+        return {
+          field,
+          direction: current.direction === "asc" ? "desc" : "asc",
+        };
       });
     },
     [setSortPreference],
@@ -400,8 +565,10 @@ export default function TasksPage() {
     [ordered, page, pageSize],
   );
 
-  // Multi-select deletion: selection persists across pagination/filters and only prunes when tasks actually disappear.
-  const [selectedIds, setSelectedIds] = React.useState<Set<string>>(() => new Set());
+  // 多选删除:选择跨翻页/筛选保留,只在任务真的消失(被删或后端不再返回)时收敛。
+  const [selectedIds, setSelectedIds] = React.useState<Set<string>>(
+    () => new Set(),
+  );
 
   React.useEffect(() => {
     setSelectedIds((prev) => {
@@ -456,7 +623,9 @@ export default function TasksPage() {
     api
       .tasks()
       .then((r) => {
-        const next = r.tasks.map((t) => (t.id === r.active ? { ...t, active: true } : t));
+        const next = r.tasks.map((t) =>
+          t.id === r.active ? { ...t, active: true } : t,
+        );
         const sig = JSON.stringify(next);
         if (sig === lastRef.current) return;
         lastRef.current = sig;
@@ -496,7 +665,13 @@ export default function TasksPage() {
     (taskID: string, category: TaskCategory | null) => {
       setTasks((current) => {
         const next = current.map((task) =>
-          task.id === taskID ? { ...task, category_id: category?.id, category_name: category?.name } : task,
+          task.id === taskID
+            ? {
+                ...task,
+                category_id: category?.id,
+                category_name: category?.name,
+              }
+            : task,
         );
         lastRef.current = JSON.stringify(next);
         return next;
@@ -508,14 +683,20 @@ export default function TasksPage() {
 
   React.useEffect(() => {
     if (!categoriesLoaded) return;
-    if (categoryFilter === "all" || categoryFilter === UNCATEGORIZED_VALUE) return;
-    if (!categories.some((category) => String(category.id) === categoryFilter)) setCategoryFilter("all");
+    if (categoryFilter === "all" || categoryFilter === UNCATEGORIZED_VALUE)
+      return;
+    if (!categories.some((category) => String(category.id) === categoryFilter))
+      setCategoryFilter("all");
   }, [categories, categoriesLoaded, categoryFilter]);
 
-  // Tick every second only when there are running tasks — otherwise duration is static and idle ticks would unnecessarily re-render the table.
-  const hasRunning = React.useMemo(() => tasks.some((t) => t.status === "running"), [tasks]);
+  // 只在确有 running 任务时才每秒 tick——其余情况「运行时长」是静态值,空转的 tick 会白白
+  // 重渲染整张表。
+  const hasRunning = React.useMemo(
+    () => tasks.some((t) => t.status === "running"),
+    [tasks],
+  );
 
-  // tick every second so running tasks' duration counts up live.
+  // tick every second so running tasks' 运行时长 counts up live.
   React.useEffect(() => {
     if (!hasRunning) return;
     setNowSec(Math.floor(Date.now() / 1000));
@@ -528,7 +709,9 @@ export default function TasksPage() {
       try {
         const result = await api.deleteTask(id, options);
         if (result.cleanup_warning) {
-          toast.warning(`${deleteSummary(result)}; partial external data cleanup incomplete: ${result.cleanup_warning}`);
+          toast.warning(
+            `${deleteSummary(result)}; Some external data cleanup is incomplete: ${result.cleanup_warning}`,
+          );
         } else {
           toast.success(deleteSummary(result));
         }
@@ -541,22 +724,41 @@ export default function TasksPage() {
     [load],
   );
 
-  // controlTask handles inline pause/resume: bulk actions use `controlTasksBatch`, while single rows use the single-task endpoint.
-  // Clear `lastRef` so the next poll accepts identical payloads instead of deduplicating the state update.
+  // controlTask 是行内暂停/继续:批量走 controlTasksBatch,单行走单任务接口,省去
+  // 「先勾选再点批量」。清空 lastRef 让下一次轮询即使负载相同也照单接收,否则状态
+  // 回写会被去重挡掉、按钮看起来没反应。
   const controlTask = React.useCallback(
     async (id: string, action: "pause" | "resume") => {
       try {
         const result = await api.controlTask(id, action);
         toast.success(
-          action === "pause" ? `Task #${id} paused` : `Task #${id} resumed${result.queued ? " (queued)" : ""}`,
+          action === "pause"
+            ? `Task #${id} paused`
+            : `Task #${id} resumed${result.queued ? ", entered queue" : ""}`,
         );
       } catch (e) {
-        toast.error(`Failed to ${action === "pause" ? "pause" : "resume"}: ${(e as Error).message}`);
+        toast.error(
+          `${action === "pause" ? "Pause" : "Resume"} failed: ${(e as Error).message}`,
+        );
       } finally {
-        // Refresh regardless of outcome: failures usually mean state already changed, so refetch to sync button state.
+        // 无论成败都刷新:失败多半是状态已变化,重新拉取才能让按钮回到正确形态。
         lastRef.current = "";
         load();
       }
+    },
+    [load],
+  );
+
+  const updateTaskRemark = React.useCallback(
+    async (task: Task, remark: string) => {
+      const updated = await api.updateTask(task.id, { remark });
+      setTasks((current) =>
+        current.map((entry) =>
+          entry.id === task.id ? { ...entry, remark: updated.remark } : entry,
+        ),
+      );
+      lastRef.current = "";
+      load();
     },
     [load],
   );
@@ -581,12 +783,40 @@ export default function TasksPage() {
       const pinned = taskIsPinned(task);
       try {
         await api.pinTask(task.id, !pinned);
-        toast.success(pinned ? `Task #${task.id} unpinned` : `Task #${task.id} pinned`);
+        toast.success(
+          pinned ? `Task #${task.id} unpinned` : `Task #${task.id} pinned`,
+        );
         lastRef.current = "";
         load();
       } catch (error) {
-        toast.error(`Failed to ${pinned ? "unpin" : "pin"}: ${(error as Error).message}`);
+        toast.error(
+          `${pinned ? "Unpin" : "Pin"} failed: ${(error as Error).message}`,
+        );
         throw error;
+      }
+    },
+    [load],
+  );
+
+  const toggleTaskGlobalAssets = React.useCallback(
+    async (task: Task) => {
+      const enabled = task.share_global_assets === true;
+      try {
+        const updated = await api.updateTask(task.id, {
+          share_global_assets: !enabled,
+        });
+        setTasks((current) =>
+          current.map((entry) =>
+            entry.id === task.id
+              ? { ...entry, share_global_assets: updated.share_global_assets }
+              : entry,
+          ),
+        );
+        toast.success(`Task #${task.id} ${enabled ? "disabled" : "enabled"} shared global assets`);
+        lastRef.current = "";
+        load();
+      } catch (error) {
+        toast.error(`Setting failed: ${(error as Error).message}`);
       }
     },
     [load],
@@ -596,7 +826,7 @@ export default function TasksPage() {
     async (task: Task) => {
       try {
         await api.archiveTask(task.id);
-        toast.success(`Task #${task.id} added to archive queue`);
+        toast.success(`Task #${task.id} entered archive queue`);
         setActiveTab("archived");
         lastRef.current = "";
         load();
@@ -608,10 +838,14 @@ export default function TasksPage() {
     [load],
   );
 
-  // deleteTasks deletes selected tasks sequentially: there is no batch delete endpoint and each deletion cleans up assets/traffic/files,
-  // so run serially to avoid overloading the backend; remove succeeded IDs from selection and keep failed ones for retry.
+  // deleteTasks 逐个删除所选任务:后端没有批量接口,且单次删除会连带清理资产/流量/文件,
+  // 串行执行以免一次性打爆后端;成功的从选中集移除,失败的保留以便重试。
   const deleteTasks = React.useCallback(
-    async (ids: string[], options: DeleteTaskOptions, onProgress: (done: number) => void) => {
+    async (
+      ids: string[],
+      options: DeleteTaskOptions,
+      onProgress: (done: number) => void,
+    ) => {
       const total: DeleteCounts = {
         assets_deleted: 0,
         assets_detached: 0,
@@ -648,9 +882,13 @@ export default function TasksPage() {
           return next;
         });
         const details = deleteDetails(total);
-        const summary = `Deleted ${deleted.length} task(s)` + (details.length > 0 ? ` (${details.join(", ")})` : "");
+        const summary =
+          `Deleted ${deleted.length} tasks` +
+          (details.length > 0 ? ` (${details.join(", ")})` : "");
         if (warnings.length > 0) {
-          toast.warning(`${summary}; partial external data cleanup incomplete: ${warnings.join("; ")}`);
+          toast.warning(
+            `${summary}; Some external data cleanup is incomplete: ${warnings.join("; ")}`,
+          );
         } else {
           toast.success(summary);
         }
@@ -660,24 +898,38 @@ export default function TasksPage() {
           .slice(0, 3)
           .map((f) => `#${f.id} (${f.message})`)
           .join("; ");
-        toast.error(`Failed to delete ${failed.length} task(s): ${head}${failed.length > 3 ? ", etc." : ""}`);
+        toast.error(
+          `${failed.length} task deletions failed: ${head}${failed.length > 3 ? " etc." : ""}`,
+        );
       }
       load();
     },
     [load],
   );
 
-  const selectedTasks = React.useMemo(() => tasks.filter((task) => selectedIds.has(task.id)), [tasks, selectedIds]);
+  const selectedTasks = React.useMemo(
+    () => tasks.filter((task) => selectedIds.has(task.id)),
+    [tasks, selectedIds],
+  );
   const pausableTaskIDs = React.useMemo(
-    () => selectedTasks.filter((task) => taskControlAction(task.status) === "pause").map((task) => task.id),
+    () =>
+      selectedTasks
+        .filter((task) => taskControlAction(task.status) === "pause")
+        .map((task) => task.id),
     [selectedTasks],
   );
   const resumableTaskIDs = React.useMemo(
-    () => selectedTasks.filter((task) => taskControlAction(task.status) === "resume").map((task) => task.id),
+    () =>
+      selectedTasks
+        .filter((task) => taskControlAction(task.status) === "resume")
+        .map((task) => task.id),
     [selectedTasks],
   );
   const archivableTaskIDs = React.useMemo(
-    () => selectedTasks.filter((task) => ARCHIVABLE_STATUSES.has(task.status) && !task.queued).map((task) => task.id),
+    () =>
+      selectedTasks
+        .filter((task) => ARCHIVABLE_STATUSES.has(task.status) && !task.queued)
+        .map((task) => task.id),
     [selectedTasks],
   );
 
@@ -686,12 +938,13 @@ export default function TasksPage() {
     const result = await api.archiveTasks(archivableTaskIDs);
     const succeeded = result.items.filter((item) => item.ok);
     const failed = result.items.filter((item) => !item.ok);
-    if (succeeded.length > 0) toast.success(`Added ${succeeded.length} task(s) to archive queue`);
+    if (succeeded.length > 0)
+      toast.success(`Added ${succeeded.length} tasks to archive queue`);
     if (failed.length > 0) {
       toast.error(
-        `${failed.length} task(s) could not be archived: ${failed
+        `${failed.length} tasks cannot be archived: ${failed
           .slice(0, 3)
-          .map((item) => `#${item.id} (${item.error || "state changed"})`)
+          .map((item) => `#${item.id} (${item.error || "status changed"})`)
           .join("; ")}`,
       );
     }
@@ -705,7 +958,7 @@ export default function TasksPage() {
     async (action: "pause" | "resume", ids: string[]) => {
       if (ids.length === 0 || batchControlling) return;
       if (ids.length > 100) {
-        toast.error("Can control at most 100 tasks at once");
+        toast.error("At most 100 tasks can be controlled at once");
         return;
       }
       setBatchControlling(action);
@@ -716,21 +969,25 @@ export default function TasksPage() {
         if (succeeded.length > 0) {
           toast.success(
             action === "pause"
-              ? `Paused ${succeeded.length} task(s)`
-              : `Resumed ${succeeded.length} task(s)${succeeded.some((item) => item.queued) ? " (some queued)" : ""}`,
+              ? `Paused ${succeeded.length} tasks`
+              : `Resumed ${succeeded.length} tasks${succeeded.some((item) => item.queued) ? ", some tasks entered queue" : ""}`,
           );
         }
         if (failed.length > 0) {
           const details = failed
             .slice(0, 3)
-            .map((item) => `#${item.id} (${item.error || "state changed"})`)
+            .map((item) => `#${item.id} (${item.error || "status changed"})`)
             .join("; ");
-          toast.error(`Action failed for ${failed.length} task(s): ${details}${failed.length > 3 ? ", etc." : ""}`);
+          toast.error(
+            `${failed.length} task operations failed: ${details}${failed.length > 3 ? " etc." : ""}`,
+          );
         }
         lastRef.current = "";
         load();
       } catch (error) {
-        toast.error(`Bulk ${action === "pause" ? "pause" : "resume"} failed: ${(error as Error).message}`);
+          toast.error(
+            `${action === "pause" ? "Batch pause" : "Batch resume"} failed: ${(error as Error).message}`,
+          );
       } finally {
         setBatchControlling(null);
       }
@@ -738,13 +995,13 @@ export default function TasksPage() {
     [batchControlling, load],
   );
 
-  // The backend writes the batch category update in a single transaction, so failures can only be tasks deleted after selection.
+  // 后端把整批分类写入放在一个事务里，所以失败项只可能是勾选后又被删掉的任务。
   const moveSelectedTasksCategory = React.useCallback(
     async (categoryID?: number) => {
       const ids = [...selectedIds];
       if (ids.length === 0 || movingCategory) return;
       if (ids.length > 100) {
-        toast.error("Can update category for at most 100 tasks at once");
+        toast.error("At most 100 task categories can be modified at once");
         return;
       }
       setMovingCategory(true);
@@ -754,7 +1011,7 @@ export default function TasksPage() {
         const failed = result.items.filter((item) => !item.ok);
         const target = result.category?.name ?? "Uncategorized";
         if (succeeded.length > 0) {
-          toast.success(`Moved ${succeeded.length} task(s) to "${target}"`);
+          toast.success(`Moved ${succeeded.length} tasks to "${target}"`);
           setSelectedIds(new Set());
         }
         if (failed.length > 0) {
@@ -762,11 +1019,13 @@ export default function TasksPage() {
             .slice(0, 3)
             .map((item) => `#${item.id} (${item.error || "task no longer exists"})`)
             .join("; ");
-          toast.error(`Failed to move ${failed.length} task(s): ${details}${failed.length > 3 ? ", etc." : ""}`);
+          toast.error(
+            `${failed.length} tasks could not be moved: ${details}${failed.length > 3 ? " etc." : ""}`,
+          );
         }
         refreshCategoriesAndTasks();
       } catch (error) {
-        toast.error(`Failed to update category: ${(error as Error).message}`);
+        toast.error(`Failed to modify category: ${(error as Error).message}`);
       } finally {
         setMovingCategory(false);
       }
@@ -777,7 +1036,7 @@ export default function TasksPage() {
   return (
     <Tabs value={activeTab} onValueChange={setActiveTab} className="gap-4">
       <TabsList className="mx-4 lg:mx-6">
-        <TabsTrigger value="current">Active Tasks</TabsTrigger>
+        <TabsTrigger value="current">Current tasks</TabsTrigger>
         <TabsTrigger value="archived">Archived</TabsTrigger>
       </TabsList>
       <TabsContent value="current">
@@ -803,13 +1062,16 @@ export default function TasksPage() {
                   </button>
                 )}
               </div>
-              <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v as TaskStatus | "all")}>
+              <Select
+                value={statusFilter}
+                onValueChange={(v) => setStatusFilter(v as TaskStatus | "all")}
+              >
                 <SelectTrigger className="w-36">
                   <SelectValue placeholder="Status" />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectGroup>
-                    <SelectItem value="all">All Statuses</SelectItem>
+                    <SelectItem value="all">All statuses</SelectItem>
                     {STATUS_OPTIONS.map((s) => (
                       <SelectItem key={s.value} value={s.value}>
                         {s.label}
@@ -820,11 +1082,11 @@ export default function TasksPage() {
               </Select>
               <Select value={categoryFilter} onValueChange={setCategoryFilter}>
                 <SelectTrigger className="w-40">
-                  <SelectValue placeholder="Task Category" />
+                  <SelectValue placeholder="Task category" />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectGroup>
-                    <SelectItem value="all">All Categories</SelectItem>
+                    <SelectItem value="all">All categories</SelectItem>
                     <SelectItem value={UNCATEGORIZED_VALUE}>Uncategorized</SelectItem>
                     {categories.map((category) => (
                       <SelectItem key={category.id} value={String(category.id)}>
@@ -835,20 +1097,28 @@ export default function TasksPage() {
                 </SelectContent>
               </Select>
               <span className="text-muted-foreground text-xs tabular-nums">
-                {filtered.length}/{tasks.length}
+                {filtered.length}/{tasks.length} tasks
               </span>
               {selectedIds.size > 0 && (
                 <>
-                  <span className="text-xs tabular-nums">{selectedIds.size} selected</span>
-                  <Button size="sm" variant="ghost" onClick={() => setSelectedIds(new Set())}>
-                    Clear selection
-                  </Button>
+                    <span className="text-xs tabular-nums">
+                      {selectedIds.size} selected
+                    </span>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setSelectedIds(new Set())}
+                    >
+                      Deselect
+                    </Button>
                   {pausableTaskIDs.length > 0 && (
                     <Button
                       size="sm"
                       variant="outline"
                       disabled={batchControlling !== null}
-                      onClick={() => void controlSelectedTasks("pause", pausableTaskIDs)}
+                      onClick={() =>
+                        void controlSelectedTasks("pause", pausableTaskIDs)
+                      }
                     >
                       {batchControlling === "pause" ? (
                         <Spinner data-icon="inline-start" />
@@ -863,7 +1133,9 @@ export default function TasksPage() {
                       size="sm"
                       variant="outline"
                       disabled={batchControlling !== null}
-                      onClick={() => void controlSelectedTasks("resume", resumableTaskIDs)}
+                      onClick={() =>
+                        void controlSelectedTasks("resume", resumableTaskIDs)
+                      }
                     >
                       {batchControlling === "resume" ? (
                         <Spinner data-icon="inline-start" />
@@ -891,9 +1163,16 @@ export default function TasksPage() {
                     moving={movingCategory}
                     onMove={moveSelectedTasksCategory}
                   />
-                  <BulkDeleteTasksDialog ids={[...selectedIds]} onDelete={deleteTasks} />
+                  <BulkDeleteTasksDialog
+                    ids={[...selectedIds]}
+                    onDelete={deleteTasks}
+                  />
                 </>
               )}
+              <TaskColumnsSettingsDialog
+                visibleColumns={visibleColumns}
+                onChange={setVisibleColumns}
+              />
               <ConcurrencySettingsDialog />
               <CategoryManagementSheet
                 categories={categories}
@@ -911,7 +1190,7 @@ export default function TasksPage() {
 
             {tasks.length === 0 ? (
               <div className="text-muted-foreground mx-4 flex items-center justify-center rounded-lg border border-dashed py-20 text-sm lg:mx-6">
-                No tasks yet. Click "New Task" in the top right to get started.
+                No tasks yet. Click "New task" in the top right to start.
               </div>
             ) : filtered.length === 0 ? (
               <div className="text-muted-foreground mx-4 flex items-center justify-center rounded-lg border border-dashed py-20 text-sm lg:mx-6">
@@ -924,7 +1203,9 @@ export default function TasksPage() {
                     <TableHead className="w-10">
                       <Checkbox
                         checked={headerChecked}
-                        onCheckedChange={(checked) => toggleSelectedPage(checked === true)}
+                        onCheckedChange={(checked) =>
+                          toggleSelectedPage(checked === true)
+                        }
                         aria-label="Select all tasks on this page"
                       />
                     </TableHead>
@@ -934,40 +1215,84 @@ export default function TasksPage() {
                       activeField={sortField}
                       direction={sortDirection}
                       className="font-mono"
+                      hidden={!visibleColumns.id}
                       onSort={sortTasksBy}
                     />
-                    <TableHead>Name</TableHead>
-                    <TableHead>Description</TableHead>
-                    <TableHead>Goal</TableHead>
-                    <SortableTaskHead
-                      field="status"
-                      label="Status"
-                      activeField={sortField}
-                      direction={sortDirection}
-                      onSort={sortTasksBy}
-                    />
-                    <TableHead className="text-center">Goal Progress</TableHead>
-                    <TableHead className="text-center" title="Critical / High / Medium / Low">
-                      Findings <span className="text-muted-foreground font-normal">C/H/M/L</span>
+                    <TableHead className={cn(!visibleColumns.name && "hidden")}>
+                      Name
                     </TableHead>
-                    <TableHead className="text-center">Active Workers</TableHead>
-                    <SortableTaskHead
-                      field="created"
-                      label="Created At"
+                    <TableHead
+                      className={cn("w-px", !visibleColumns.remark && "hidden")}
+                    >
+                      Remark
+                    </TableHead>
+                    <TableHead
+                      className={cn(!visibleColumns.description && "hidden")}
+                    >
+                      Description
+                    </TableHead>
+                    <TableHead className={cn(!visibleColumns.goal && "hidden")}>
+                      Goal
+                    </TableHead>
+                      <SortableTaskHead
+                        field="status"
+                        label="Status"
+                      hidden={!visibleColumns.status}
+                      activeField={sortField}
+                      direction={sortDirection}
+                      onSort={sortTasksBy}
+                    />
+                      <TableHead
+                        className={cn(
+                          "text-center",
+                          !visibleColumns.progress && "hidden",
+                        )}
+                      >
+                        Goal progress
+                      </TableHead>
+                      <TableHead
+                        className="text-center"
+                        title="Independent findings: Critical / High / Medium / Low"
+                      >
+                        Findings{" "}
+                        <span className="text-muted-foreground font-normal">
+                          Critical / High / Medium / Low
+                        </span>
+                      </TableHead>
+                    <TableHead
+                      className={cn(
+                        "text-center",
+                        !visibleColumns.inFlight && "hidden",
+                      )}
+                    >
+                      Running Worker
+                    </TableHead>
+                      <SortableTaskHead
+                        field="created"
+                        label="Created time"
+                      hidden={!visibleColumns.created}
                       activeField={sortField}
                       direction={sortDirection}
                       align="right"
                       onSort={sortTasksBy}
                     />
-                    <SortableTaskHead
-                      field="duration"
-                      label="Duration"
+                      <SortableTaskHead
+                        field="duration"
+                        label="Duration"
+                      hidden={!visibleColumns.duration}
                       activeField={sortField}
                       direction={sortDirection}
                       align="right"
                       onSort={sortTasksBy}
                     />
-                    <TableHead className="text-right">Token</TableHead>
+                    <TableHead
+                      className={cn(
+                        "text-right",
+                        !visibleColumns.tokens && "hidden",
+                      )}
+                    >
+                      Token
+                    </TableHead>
                     <TableHead className="sticky right-0 z-10 bg-card text-right shadow-[-1px_0_0_0_hsl(var(--border))]">
                       Actions
                     </TableHead>
@@ -978,15 +1303,19 @@ export default function TasksPage() {
                     <TaskRow
                       key={task.id}
                       task={task}
-                      // Only running tasks receive `nowSec`; other rows get 0 so memo prevents per-second full-table re-renders.
+                      // running 任务才吃 nowSec;其余行传 0 —— props 不变,memo 就能拦下每秒 tick
+                      // 带来的整表重渲染,只让在跑的那几行走时长。
                       nowSec={task.status === "running" ? nowSec : 0}
                       onDelete={deleteTask}
                       onControl={controlTask}
                       onRename={renameTask}
+                      onRemark={updateTaskRemark}
                       onTogglePinned={toggleTaskPinned}
+                      onToggleGlobalAssets={toggleTaskGlobalAssets}
                       onArchive={queueTaskArchive}
                       selected={selectedIds.has(task.id)}
                       onSelectedChange={toggleSelected}
+                      visibleColumns={visibleColumns}
                     />
                   ))}
                 </TableBody>
@@ -1014,7 +1343,9 @@ export default function TasksPage() {
 
 function taskSortIcon(active: boolean, direction: SortDirection) {
   if (!active) {
-    return <ArrowUpDownIcon className="size-3.5 opacity-40 transition-opacity group-hover/sort:opacity-100" />;
+    return (
+      <ArrowUpDownIcon className="size-3.5 opacity-40 transition-opacity group-hover/sort:opacity-100" />
+    );
   }
   if (direction === "asc") return <ArrowUpIcon className="size-3.5" />;
   return <ArrowDownIcon className="size-3.5" />;
@@ -1027,6 +1358,7 @@ function SortableTaskHead({
   direction,
   align = "left",
   className,
+  hidden = false,
   onSort,
 }: {
   field: TaskSortField;
@@ -1035,17 +1367,22 @@ function SortableTaskHead({
   direction: SortDirection;
   align?: "left" | "right";
   className?: string;
+  hidden?: boolean;
   onSort: (field: TaskSortField) => void;
 }) {
   const active = activeField === field;
   let ariaSort: React.AriaAttributes["aria-sort"] = "none";
   if (active) ariaSort = direction === "asc" ? "ascending" : "descending";
 
-  let actionLabel = `Sort by ${label} descending`;
-  if (active) actionLabel = `${label} sorted ${direction === "asc" ? "ascending" : "descending"}, click to toggle sort direction`;
+  let actionLabel = `Sort descending by ${label}`;
+  if (active)
+    actionLabel = `${label} currently ${direction === "asc" ? "ascending" : "descending"}, click to toggle sort direction`;
 
   return (
-    <TableHead className={className} aria-sort={ariaSort}>
+    <TableHead
+      className={cn(className, hidden && "hidden")}
+      aria-sort={ariaSort}
+    >
       <button
         type="button"
         className={cn(
@@ -1059,6 +1396,67 @@ function SortableTaskHead({
         {taskSortIcon(active, direction)}
       </button>
     </TableHead>
+  );
+}
+
+function TaskColumnsSettingsDialog({
+  visibleColumns,
+  onChange,
+}: {
+  visibleColumns: Record<TaskColumnKey, boolean>;
+  onChange: React.Dispatch<
+    React.SetStateAction<Record<TaskColumnKey, boolean>>
+  >;
+}) {
+  const [open, setOpen] = React.useState(false);
+  const visibleCount = TASK_COLUMNS.filter(
+    ({ key }) => visibleColumns[key],
+  ).length;
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button size="sm" variant="outline" aria-label="List display settings">
+          <TablePropertiesIcon /> List display
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>List display settings</DialogTitle>
+          <DialogDescription>
+            Select columns to display in the current task list. Settings are saved in the current browser.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="grid grid-cols-2 gap-3 py-2">
+          {TASK_COLUMNS.map(({ key, label }) => (
+            <div key={key} className="flex items-center gap-2 text-sm">
+              <Checkbox
+                id={`task-column-${key}`}
+                checked={visibleColumns[key]}
+                disabled={visibleColumns[key] && visibleCount === 1}
+                onCheckedChange={(checked) =>
+                  onChange((current) => ({
+                    ...current,
+                    [key]: checked === true,
+                  }))
+                }
+              />
+              <label htmlFor={`task-column-${key}`}>{label}</label>
+            </div>
+          ))}
+        </div>
+        <DialogFooter>
+          <Button
+            variant="outline"
+            onClick={() => onChange(DEFAULT_TASK_COLUMNS)}
+          >
+            Restore defaults
+          </Button>
+          <DialogClose asChild>
+            <Button>Done</Button>
+          </DialogClose>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -1088,8 +1486,15 @@ function ConcurrencySettingsDialog() {
     const nextLimit = Math.max(1, Math.floor(Number(limit) || 5));
     setSaving(true);
     try {
-      await api.setSettings({ task_concurrency_enabled: enabled, task_concurrency_limit: nextLimit });
-      toast.success(enabled ? `Concurrency limit enabled: max ${nextLimit} concurrent task(s)` : "Task concurrency limit disabled");
+      await api.setSettings({
+        task_concurrency_enabled: enabled,
+        task_concurrency_limit: nextLimit,
+      });
+      toast.success(
+        enabled
+          ? `Concurrency limit enabled: at most ${nextLimit} tasks running simultaneously`
+          : "Task concurrency limit disabled",
+      );
       setOpen(false);
     } catch (error) {
       toast.error(`Save failed: ${(error as Error).message}`);
@@ -1101,15 +1506,20 @@ function ConcurrencySettingsDialog() {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button size="sm" variant="outline" className="ml-auto" aria-label="Task concurrency settings">
-          <SlidersHorizontalIcon /> Concurrency
+        <Button
+          size="sm"
+          variant="outline"
+          className="ml-auto"
+          aria-label="Task concurrency settings"
+        >
+          <SlidersHorizontalIcon /> Concurrency settings
         </Button>
       </DialogTrigger>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Task Concurrency Limit</DialogTitle>
+          <DialogTitle>Task concurrency limit</DialogTitle>
           <DialogDescription>
-            Limit the number of concurrently running tasks. When the limit is reached, new tasks queue in creation order and start automatically as slots open.
+            Limit the number of tasks running simultaneously. When the limit is reached, new tasks are queued in creation order and start automatically when a slot opens.
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-5 py-2">
@@ -1118,11 +1528,16 @@ function ConcurrencySettingsDialog() {
               <Label htmlFor="task-concurrency-enabled">Enable task concurrency limit</Label>
               <span className="text-muted-foreground text-xs">Disabled by default</span>
             </div>
-            <Switch id="task-concurrency-enabled" checked={enabled} onCheckedChange={setEnabled} disabled={loading} />
+            <Switch
+              id="task-concurrency-enabled"
+              checked={enabled}
+              onCheckedChange={setEnabled}
+              disabled={loading}
+            />
           </div>
           {enabled && (
             <div className="grid gap-2">
-              <Label htmlFor="task-concurrency-limit">Max Concurrent Tasks</Label>
+              <Label htmlFor="task-concurrency-limit">Concurrency limit</Label>
               <Input
                 id="task-concurrency-limit"
                 type="number"
@@ -1148,7 +1563,7 @@ function ConcurrencySettingsDialog() {
   );
 }
 
-// TaskRow renders one row of the task table. Memoized so the per-second duration tick and
+// TaskRow renders one row of the task table. Memoized so the per-second run duration tick and
 // the POLL_MS list refresh only re-render the rows whose data actually moved — a table page
 // is 20 rows × (StatusBadge + Link + a Radix AlertDialog tree), far too heavy to rebuild
 // wholesale on every parent render.
@@ -1158,41 +1573,75 @@ const TaskRow = React.memo(function TaskRow({
   onDelete,
   onControl,
   onRename,
+  onRemark,
   onTogglePinned,
+  onToggleGlobalAssets,
   onArchive,
   selected,
   onSelectedChange,
+  visibleColumns,
 }: {
   task: Task;
   nowSec: number;
   onDelete: (id: string, options: DeleteTaskOptions) => Promise<void>;
   onControl: (id: string, action: "pause" | "resume") => Promise<void>;
   onRename: (task: Task, name: string) => Promise<void>;
+  onRemark: (task: Task, remark: string) => Promise<void>;
   onTogglePinned: (task: Task) => Promise<void>;
+  onToggleGlobalAssets: (task: Task) => Promise<void>;
   onArchive: (task: Task) => Promise<void>;
   selected: boolean;
   onSelectedChange: (id: string, checked: boolean) => void;
+  visibleColumns: Record<TaskColumnKey, boolean>;
 }) {
   return (
-    <TableRow className="group border-border/60" data-state={selected ? "selected" : undefined}>
+    <TableRow
+      className="group border-border/60"
+      data-state={selected ? "selected" : undefined}
+    >
       <TableCell>
         <Checkbox
           checked={selected}
-          onCheckedChange={(checked) => onSelectedChange(task.id, checked === true)}
+          onCheckedChange={(checked) =>
+            onSelectedChange(task.id, checked === true)
+          }
           aria-label={`Select task ${task.id}`}
         />
       </TableCell>
-      <TableCell>
-        <code className="bg-muted rounded px-1.5 py-0.5 font-mono text-xs">{task.id}</code>
+      <TableCell className={cn(!visibleColumns.id && "hidden")}>
+        <code className="bg-muted rounded px-1.5 py-0.5 font-mono text-xs">
+          {task.id}
+        </code>
       </TableCell>
-      <TableCell className="font-medium">
+      <TableCell
+        className={cn("font-medium", !visibleColumns.name && "hidden")}
+      >
         <div className="flex max-w-xs items-center gap-2">
           <TaskNameEditor task={task} onRename={onRename} />
-          {task.active && <StarIcon className="size-4 shrink-0 fill-amber-400 text-amber-400" />}
-          {taskIsPinned(task) && <PinIcon className="text-primary size-4 shrink-0" aria-label="Pinned" />}
+          {task.active && (
+            <StarIcon className="size-4 shrink-0 fill-amber-400 text-amber-400" />
+          )}
+          {taskIsPinned(task) && (
+            <PinIcon
+              className="text-primary size-4 shrink-0"
+              aria-label="Pinned"
+            />
+          )}
         </div>
       </TableCell>
-      <TableCell className="text-muted-foreground max-w-40">
+      <TableCell className={cn(!visibleColumns.remark && "hidden")}>
+        <RemarkEditor
+          value={task.remark}
+          label={`Task #${task.id}`}
+          onSave={(remark) => onRemark(task, remark)}
+        />
+      </TableCell>
+      <TableCell
+        className={cn(
+          "text-muted-foreground max-w-40",
+          !visibleColumns.description && "hidden",
+        )}
+      >
         <Link
           href={`/function/tasks/detail?id=${encodeURIComponent(task.id)}`}
           className="block truncate rounded-sm hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -1201,29 +1650,47 @@ const TaskRow = React.memo(function TaskRow({
           {task.description}
         </Link>
       </TableCell>
-      <TableCell className="text-muted-foreground max-w-40 truncate" title={task.goal}>
+      <TableCell
+        className="text-muted-foreground max-w-40 truncate"
+        title={task.goal}
+      >
         {task.goal}
       </TableCell>
-      <TableCell>
+      <TableCell className={cn(!visibleColumns.status && "hidden")}>
         <StatusBadge domain="task" value={task.status} dot />
       </TableCell>
-      <TableCell className="text-muted-foreground text-center text-xs tabular-nums">
+      <TableCell
+        className={cn(
+          "text-muted-foreground text-center text-xs tabular-nums",
+          !visibleColumns.progress && "hidden",
+        )}
+      >
         {typeof task.goals_total === "number" && task.goals_total > 0 ? (
           `${task.goals_met}/${task.goals_total}`
         ) : (
           <span className="text-muted-foreground">—</span>
         )}
       </TableCell>
-      <TableCell className="text-center text-xs tabular-nums">
+      <TableCell
+        className={cn(
+          "text-center text-xs tabular-nums",
+          !visibleColumns.findings && "hidden",
+        )}
+      >
         {(() => {
-          const f = task.findings;
+          // Keep report severity counts visible while a merged folder awaits its own assessment.
+          const f = task.findings ?? task.distinct_findings;
           const total = f ? f.critical + f.high + f.medium + f.low : 0;
-          if (!f || total === 0) return <span className="text-muted-foreground">0</span>;
+          if (!f || (total === 0 && !task.distinct_findings?.total))
+            return <span className="text-muted-foreground">0</span>;
           const seg = (n: number, cls: string) => (
             <span className={n > 0 ? cls : "text-muted-foreground"}>{n}</span>
           );
           return (
-            <span className="font-medium whitespace-nowrap" title="Critical / High / Medium / Low">
+            <span
+              className="font-medium whitespace-nowrap"
+              title={`${task.findings ? "Original report" : "Standalone finding"}: Critical / High / Medium / Low; Reported ${task.distinct_findings?.reports ?? total}; Unassessed ${task.distinct_findings?.unassessed ?? 0}`}
+            >
               {seg(f.critical, "text-rose-600 dark:text-rose-400")}
               <span className="text-muted-foreground">/</span>
               {seg(f.high, "text-red-600 dark:text-red-400")}
@@ -1231,33 +1698,66 @@ const TaskRow = React.memo(function TaskRow({
               {seg(f.medium, "text-amber-600 dark:text-amber-400")}
               <span className="text-muted-foreground">/</span>
               {seg(f.low, "text-slate-600 dark:text-slate-400")}
+                {task.distinct_findings ? (
+                  <span className="ml-1 text-muted-foreground">
+                    · {task.distinct_findings.total} findings / {task.distinct_findings.reports} reports
+                    {task.distinct_findings.unassessed > 0
+                      ? ` · Unassessed ${task.distinct_findings.unassessed}`
+                      : ""}
+                  </span>
+                ) : null}
             </span>
           );
         })()}
       </TableCell>
-      <TableCell className="text-center text-xs tabular-nums">
+      <TableCell
+        className={cn(
+          "text-center text-xs tabular-nums",
+          !visibleColumns.inFlight && "hidden",
+        )}
+      >
         {task.in_flight && task.in_flight > 0 ? (
           <span className="text-foreground font-medium">{task.in_flight}</span>
         ) : (
           <span className="text-muted-foreground">0</span>
         )}
       </TableCell>
-      <TableCell className="text-muted-foreground text-right text-xs whitespace-nowrap tabular-nums">
+      <TableCell
+        className={cn(
+          "text-muted-foreground text-right text-xs whitespace-nowrap tabular-nums",
+          !visibleColumns.created && "hidden",
+        )}
+      >
         {fmtDateTime(task.created_unix)}
       </TableCell>
-      <TableCell className="text-right text-xs whitespace-nowrap tabular-nums">
+      <TableCell
+        className={cn(
+          "text-right text-xs whitespace-nowrap tabular-nums",
+          !visibleColumns.duration && "hidden",
+        )}
+      >
         {(() => {
           const secs = taskDuration(task, nowSec);
-          if (secs <= 0) return <span className="text-muted-foreground">—</span>;
+          if (secs <= 0)
+            return <span className="text-muted-foreground">—</span>;
           return (
-            <span className={task.status === "running" ? "text-foreground" : "text-muted-foreground"}>
+            <span
+              className={
+                task.status === "running"
+                  ? "text-foreground"
+                  : "text-muted-foreground"
+              }
+            >
               {fmtDuration(secs)}
             </span>
           );
         })()}
       </TableCell>
       <TableCell
-        className="text-right text-xs whitespace-nowrap tabular-nums"
+        className={cn(
+          "text-right text-xs whitespace-nowrap tabular-nums",
+          !visibleColumns.tokens && "hidden",
+        )}
         title={
           task.tokens
             ? `Input ${task.tokens.input_tokens} · Cache ${task.tokens.cache_read_tokens} · Output ${task.tokens.output_tokens}`
@@ -1266,11 +1766,18 @@ const TaskRow = React.memo(function TaskRow({
       >
         {task.tokens ? (
           <span className="text-muted-foreground">
-            In <span className="text-foreground">{fmtTokens(task.tokens.input_tokens)}</span>
+            In{" "}
+            <span className="text-foreground">
+              {fmtTokens(task.tokens.input_tokens)}
+            </span>
             {" · Cache "}
-            <span className="text-foreground">{fmtTokens(task.tokens.cache_read_tokens)}</span>
+            <span className="text-foreground">
+              {fmtTokens(task.tokens.cache_read_tokens)}
+            </span>
             {" · Out "}
-            <span className="text-foreground">{fmtTokens(task.tokens.output_tokens)}</span>
+            <span className="text-foreground">
+              {fmtTokens(task.tokens.output_tokens)}
+            </span>
           </span>
         ) : (
           "—"
@@ -1278,11 +1785,24 @@ const TaskRow = React.memo(function TaskRow({
       </TableCell>
       <TableCell className="sticky right-0 z-10 bg-card text-right shadow-[-1px_0_0_0_hsl(var(--border))] group-hover:bg-muted/50">
         <div className="flex items-center justify-end gap-0.5">
-          <Button size="icon" variant="ghost" asChild aria-label="View task details" title="View task details">
-            <Link href={`/function/tasks/detail?id=${encodeURIComponent(task.id)}`}>
-              <EyeIcon />
-            </Link>
-          </Button>
+          <TaskGlobalAssetsAction task={task} onToggle={onToggleGlobalAssets} />
+          <TaskActionTooltip
+            label="View task details"
+            description="View task progress, exploration records, tested assets and discovered vulnerabilities."
+          >
+            <Button
+              size="icon"
+              variant="ghost"
+              asChild
+              aria-label="View task details"
+            >
+              <Link
+                href={`/function/tasks/detail?id=${encodeURIComponent(task.id)}`}
+              >
+                <EyeIcon />
+              </Link>
+            </Button>
+          </TaskActionTooltip>
           <TaskControlButton task={task} onControl={onControl} />
           <TaskPinAction task={task} onTogglePinned={onTogglePinned} />
           <TaskArchiveAction task={task} onArchive={onArchive} />
@@ -1293,7 +1813,47 @@ const TaskRow = React.memo(function TaskRow({
   );
 });
 
-function TaskNameEditor({ task, onRename }: { task: Task; onRename: (task: Task, name: string) => Promise<void> }) {
+function TaskActionTooltip({
+  label,
+  description,
+  children,
+  disabled = false,
+}: {
+  label: string;
+  description: string;
+  children: React.ReactElement;
+  disabled?: boolean;
+}) {
+  return (
+    <Tooltip delayDuration={200}>
+      <TooltipTrigger asChild>
+        {disabled ? (
+          <span className="inline-flex" aria-label={label}>
+            {children}
+          </span>
+        ) : (
+          children
+        )}
+      </TooltipTrigger>
+      <TooltipContent
+        side="top"
+        sideOffset={6}
+        className="block max-w-64 space-y-1 text-left leading-relaxed"
+      >
+        <p className="font-medium">{label}</p>
+        <p>{description}</p>
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
+function TaskNameEditor({
+  task,
+  onRename,
+}: {
+  task: Task;
+  onRename: (task: Task, name: string) => Promise<void>;
+}) {
   const [editing, setEditing] = React.useState(false);
   const [name, setName] = React.useState(task.name ?? "");
   const [saving, setSaving] = React.useState(false);
@@ -1367,22 +1927,30 @@ function TaskNameEditor({ task, onRename }: { task: Task; onRename: (task: Task,
         className="min-w-0 truncate rounded-sm hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         title={task.name?.trim() ? task.name : task.description}
       >
-        {task.name?.trim() ? task.name : <span className="text-muted-foreground">Untitled</span>}
+        {task.name?.trim() ? (
+          task.name
+        ) : (
+          <span className="text-muted-foreground">Untitled</span>
+        )}
       </Link>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-xs"
-        className="shrink-0 opacity-100 transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-focus-within:opacity-100 [@media(hover:hover)]:group-hover:opacity-100"
-        aria-label={`Rename task #${task.id}`}
-        title="Rename"
-        onClick={() => {
-          setName(task.name ?? "");
-          setEditing(true);
-        }}
+      <TaskActionTooltip
+        label="Rename task"
+        description="Modify task name for easier identification and lookup."
       >
-        <PencilIcon />
-      </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-xs"
+          className="shrink-0 opacity-100 transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-focus-within:opacity-100 [@media(hover:hover)]:group-hover:opacity-100"
+          aria-label={`Rename task #${task.id}`}
+          onClick={() => {
+            setName(task.name ?? "");
+            setEditing(true);
+          }}
+        >
+          <PencilIcon />
+        </Button>
+      </TaskActionTooltip>
     </div>
   );
 }
@@ -1393,41 +1961,116 @@ function taskPinIcon(pinning: boolean, pinned: boolean) {
   return <PinIcon />;
 }
 
-function TaskPinAction({ task, onTogglePinned }: { task: Task; onTogglePinned: (task: Task) => Promise<void> }) {
+function TaskPinAction({
+  task,
+  onTogglePinned,
+}: {
+  task: Task;
+  onTogglePinned: (task: Task) => Promise<void>;
+}) {
   const [pinning, setPinning] = React.useState(false);
   const pinned = taskIsPinned(task);
 
   return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="icon"
+    <TaskActionTooltip
+      label={pinned ? "Unpin" : "Pin task"}
+      description={
+        pinned
+          ? "Unpin this task to restore normal sorting."
+          : "Pin this task to the top of the list for quick access."
+      }
       disabled={pinning}
-      aria-label={pinned ? `Unpin task #${task.id}` : `Pin task #${task.id}`}
-      title={pinned ? "Unpin" : "Pin"}
-      onClick={async () => {
-        setPinning(true);
-        try {
-          await onTogglePinned(task);
-        } finally {
-          setPinning(false);
-        }
-      }}
     >
-      {taskPinIcon(pinning, pinned)}
-    </Button>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        disabled={pinning}
+        aria-label={
+          pinned ? `Unpin task #${task.id}` : `Pin task #${task.id}`
+        }
+        onClick={async () => {
+          setPinning(true);
+          try {
+            await onTogglePinned(task);
+          } finally {
+            setPinning(false);
+          }
+        }}
+      >
+        {taskPinIcon(pinning, pinned)}
+      </Button>
+    </TaskActionTooltip>
   );
 }
 
-// Write tri-state icon without nested ternaries: repository Biome config forbids noNestedTernary.
+function taskGlobalAssetsIcon(saving: boolean, enabled: boolean) {
+  if (saving) return <Loader2Icon className="animate-spin" />;
+  if (enabled) return <GlobeIcon />;
+  return <GlobeOffIcon />;
+}
+
+function TaskGlobalAssetsAction({
+  task,
+  onToggle,
+}: {
+  task: Task;
+  onToggle: (task: Task) => Promise<void>;
+}) {
+  const [saving, setSaving] = React.useState(false);
+  const enabled = task.share_global_assets === true;
+  const label = `Share global assets: ${enabled ? "Enabled, click to disable" : "Disabled, click to enable"}`;
+  return (
+    <Tooltip delayDuration={200}>
+      <TooltipTrigger asChild>
+        <Button
+          size="icon"
+          variant="ghost"
+          aria-label={label}
+          aria-pressed={enabled}
+          aria-busy={saving}
+          className={enabled ? "text-foreground" : "text-muted-foreground"}
+          disabled={saving}
+          onClick={async () => {
+            setSaving(true);
+            try {
+              await onToggle(task);
+            } finally {
+              setSaving(false);
+            }
+          }}
+        >
+          {taskGlobalAssetsIcon(saving, enabled)}
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent
+        side="top"
+        sideOffset={6}
+        className="block max-w-64 space-y-1 text-left leading-relaxed"
+      >
+        <p className="font-medium">
+          Share global assets · {enabled ? "Enabled" : "Disabled"}
+        </p>
+        <p>
+          After enabling, you can query the global asset library; after disabling, only assets associated with this task and directly associated tasks are used.
+        </p>
+        <p className="opacity-75">
+          {enabled ? "Click to disable sharing" : "Click to enable sharing"}
+        </p>
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
+// 三态图标分开写而非嵌套三元:仓库 Biome 基线禁 noNestedTernary。
 function taskControlIcon(pending: boolean, action: "pause" | "resume" | null) {
   if (pending) return <Loader2Icon className="animate-spin" />;
   if (action === "resume") return <PlayIcon />;
   return <PauseIcon />;
 }
 
-// TaskControlButton is the inline pause/resume toggle. Terminal tasks render disabled rather than hidden
-// so action column widths stay consistent across rows.
+// TaskControlButton 是行内的暂停/继续开关。终态任务渲染为 disabled 而不是隐藏,
+// 这样各行操作列宽度一致,按钮位置不会随状态跳动。
 function TaskControlButton({
   task,
   onControl,
@@ -1438,33 +2081,43 @@ function TaskControlButton({
   const [pending, setPending] = React.useState(false);
   const action = taskControlAction(task.status);
   const label = action === "resume" ? "Resume task" : "Pause task";
+  let description = "Pause current task execution, can be resumed later.";
+  if (action === "resume")
+    description = "Resume paused task; waiting tasks will re-enter scheduling.";
+  if (!action) description = "Current task status does not support pause or resume.";
   return (
-    <Button
-      size="icon"
-      variant="ghost"
-      aria-label={label}
-      title={action ? label : "Cannot pause or resume in this state"}
+    <TaskActionTooltip
+      label={label}
+      description={description}
       disabled={!action || pending}
-      onClick={async () => {
-        if (!action) return;
-        setPending(true);
-        try {
-          await onControl(task.id, action);
-        } finally {
-          setPending(false);
-        }
-      }}
     >
-      {taskControlIcon(pending, action)}
-    </Button>
+      <Button
+        size="icon"
+        variant="ghost"
+        aria-label={label}
+        disabled={!action || pending}
+        onClick={async () => {
+          if (!action) return;
+          setPending(true);
+          try {
+            await onControl(task.id, action);
+          } finally {
+            setPending(false);
+          }
+        }}
+      >
+        {taskControlIcon(pending, action)}
+      </Button>
+    </TaskActionTooltip>
   );
 }
 
 function archiveBlockReason(task: Task): string {
   if (task.queued) return "Queued tasks must be paused first";
-  if (!ARCHIVABLE_STATUSES.has(task.status)) return "Running or unfinished tasks must be paused first";
+  if (!ARCHIVABLE_STATUSES.has(task.status))
+    return "Running or unfinished tasks must be paused first";
   if (task.archive_blocked_by_task_id) {
-    return `Task is directly inherited by unarchived task #${task.archive_blocked_by_task_id}; archive the dependent task first`;
+    return `Task inherited from unarchived task #${task.archive_blocked_by_task_id}, archive dependency task first`;
   }
   return "";
 }
@@ -1485,9 +2138,12 @@ function ArchiveConfirmDialog({
       <AlertDialogTrigger asChild>{trigger}</AlertDialogTrigger>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>{count === 1 ? "Archive Task" : `Archive ${count} Tasks`}</AlertDialogTitle>
+          <AlertDialogTitle>
+            {count === 1 ? "Archive task" : `Archive ${count} tasks`}
+          </AlertDialogTitle>
           <AlertDialogDescription className="[overflow-wrap:anywhere]">
-            Archiving stops task scheduling and compresses the graph, LLM history, files, and exclusive assets and traffic into local cold storage. Once archived, tasks can be restored from the "Archived" tab.
+            Archiving stops task scheduling and compresses graphs, LLM history,
+            files, and exclusive assets/traffic into local cold storage. After archiving completes, it can be restored from "Archived".
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
@@ -1506,7 +2162,7 @@ function ArchiveConfirmDialog({
             }}
           >
             {pending && <Spinner data-icon="inline-start" />}
-            Confirm Archive
+            Confirm archive
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
@@ -1514,24 +2170,48 @@ function ArchiveConfirmDialog({
   );
 }
 
-function TaskArchiveAction({ task, onArchive }: { task: Task; onArchive: (task: Task) => Promise<void> }) {
+function TaskArchiveAction({
+  task,
+  onArchive,
+}: {
+  task: Task;
+  onArchive: (task: Task) => Promise<void>;
+}) {
   const reason = archiveBlockReason(task);
   const trigger = (
-    <Button size="icon" variant="ghost" disabled={Boolean(reason)} aria-label={`Archive task #${task.id}`}>
+    <Button
+      size="icon"
+      variant="ghost"
+      disabled={Boolean(reason)}
+      aria-label={`Archive task #${task.id}`}
+    >
       <ArchiveIcon />
     </Button>
   );
   if (reason) {
     return (
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <span className="inline-flex">{trigger}</span>
-        </TooltipTrigger>
-        <TooltipContent>{reason}</TooltipContent>
-      </Tooltip>
+      <TaskActionTooltip label="Cannot archive yet" description={reason} disabled>
+        {trigger}
+      </TaskActionTooltip>
     );
   }
-  return <ArchiveConfirmDialog count={1} trigger={trigger} onConfirm={() => onArchive(task)} />;
+  return (
+    <Tooltip delayDuration={200}>
+      <ArchiveConfirmDialog
+        count={1}
+        trigger={<TooltipTrigger asChild>{trigger}</TooltipTrigger>}
+        onConfirm={() => onArchive(task)}
+      />
+      <TooltipContent
+        side="top"
+        sideOffset={6}
+        className="block max-w-64 space-y-1 text-left leading-relaxed"
+      >
+        <p className="font-medium">Archive task</p>
+        <p>Compress task and related records for saving, restorable from "Archived" later. Confirmation required after click.</p>
+      </TooltipContent>
+    </Tooltip>
+  );
 }
 
 const ARCHIVE_PROCESSING_STATES = new Set<TaskArchiveState>([
@@ -1543,21 +2223,25 @@ const ARCHIVE_PROCESSING_STATES = new Set<TaskArchiveState>([
   "deleting",
 ]);
 
-const ARCHIVE_FAILED_STATES = new Set<TaskArchiveState>(["archive_failed", "restore_failed", "delete_failed"]);
+const ARCHIVE_FAILED_STATES = new Set<TaskArchiveState>([
+  "archive_failed",
+  "restore_failed",
+  "delete_failed",
+]);
 
 function archiveStateLabel(state: TaskArchiveState): string {
-  const labels: Record<TaskArchiveState, string> = {
-    archive_queued: "Archive Queued",
-    archiving: "Archiving",
-    archive_failed: "Archive Failed",
-    ready: "Ready to Restore",
-    restore_queued: "Restore Queued",
-    restoring: "Restoring",
-    restore_failed: "Restore Failed",
-    delete_queued: "Delete Queued",
-    deleting: "Deleting",
-    delete_failed: "Delete Failed",
-  };
+    const labels: Record<TaskArchiveState, string> = {
+      archive_queued: "Queued for archive",
+      archiving: "Archiving",
+      archive_failed: "Archive failed",
+      ready: "Restorable",
+      restore_queued: "Queued for restore",
+      restoring: "Restoring",
+      restore_failed: "Restore failed",
+      delete_queued: "Queued for delete",
+      deleting: "Deleting",
+      delete_failed: "Delete failed",
+    };
   return labels[state];
 }
 
@@ -1579,12 +2263,18 @@ function formatArchiveBytes(bytes: number): string {
 
 function archiveCompressionLabel(archive: TaskArchive): string {
   if (archive.original_size <= 0 || archive.compressed_size <= 0) return "—";
-  const saved = Math.max(0, 100 - (archive.compressed_size / archive.original_size) * 100);
+  const saved = Math.max(
+    0,
+    100 - (archive.compressed_size / archive.original_size) * 100,
+  );
   return `${formatArchiveBytes(archive.compressed_size)} · Saved ${saved.toFixed(0)}%`;
 }
 
 function archiveDataTotal(archive: TaskArchive): number {
-  return Object.values(archive.data_counts).reduce((sum, value) => sum + (Number(value) || 0), 0);
+  return Object.values(archive.data_counts).reduce(
+    (sum, value) => sum + (Number(value) || 0),
+    0,
+  );
 }
 
 function archiveDate(value?: string): string {
@@ -1605,16 +2295,25 @@ function ArchiveDeleteDialog({
 }) {
   const [open, setOpen] = React.useState(false);
   const [pending, setPending] = React.useState(false);
-  const rows = archives.reduce((sum, archive) => sum + archiveDataTotal(archive), 0);
-  const bytes = archives.reduce((sum, archive) => sum + archive.compressed_size, 0);
+  const rows = archives.reduce(
+    (sum, archive) => sum + archiveDataTotal(archive),
+    0,
+  );
+  const bytes = archives.reduce(
+    (sum, archive) => sum + archive.compressed_size,
+    0,
+  );
   return (
     <AlertDialog open={open} onOpenChange={(next) => !pending && setOpen(next)}>
       <AlertDialogTrigger asChild>{trigger}</AlertDialogTrigger>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Permanently delete {archives.length} task archive(s)?</AlertDialogTitle>
+          <AlertDialogTitle>
+            Permanently delete {archives.length} task archives?
+          </AlertDialogTitle>
           <AlertDialogDescription className="[overflow-wrap:anywhere]">
-            This will permanently delete approximately {formatArchiveBytes(bytes)} of archive packages and {rows.toLocaleString()} linked data snapshots. This action cannot be undone.
+            Will permanently delete approx {formatArchiveBytes(bytes)} of archive packages and{" "}
+            {rows.toLocaleString()} associated data snapshots. This operation cannot be undone.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
@@ -1634,7 +2333,7 @@ function ArchiveDeleteDialog({
             }}
           >
             {pending && <Spinner data-icon="inline-start" />}
-            Delete Permanently
+            Permanently delete
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
@@ -1669,18 +2368,21 @@ function TaskArchivesPanel({ onChanged }: { onChanged: () => void }) {
       });
       const pending = [...pendingRestoreIDs.current];
       if (pending.length > 0) {
-        const states = await Promise.allSettled(pending.map((id) => api.taskArchive(id)));
+        const states = await Promise.allSettled(
+          pending.map((id) => api.taskArchive(id)),
+        );
         let restored = false;
         states.forEach((state, index) => {
-          if (state.status !== "rejected" || !(state.reason instanceof Error)) return;
-          if (!state.reason.message.includes("archive not found") && !state.reason.message.includes("not found")) return;
+          if (state.status !== "rejected" || !(state.reason instanceof Error))
+            return;
+          if (!state.reason.message.includes("Archive does not exist")) return;
           pendingRestoreIDs.current.delete(pending[index]);
           restored = true;
         });
         if (restored) onChanged();
       }
     } catch (error) {
-      toast.error(`Failed to load archive list: ${(error as Error).message}`);
+      toast.error(`Failed to read archive list: ${(error as Error).message}`);
     } finally {
       setLoading(false);
     }
@@ -1693,7 +2395,10 @@ function TaskArchivesPanel({ onChanged }: { onChanged: () => void }) {
   }, [load]);
 
   const selectable = React.useMemo(
-    () => archives.filter((archive) => !ARCHIVE_PROCESSING_STATES.has(archive.state)),
+    () =>
+      archives.filter(
+        (archive) => !ARCHIVE_PROCESSING_STATES.has(archive.state),
+      ),
     [archives],
   );
   const selectedArchives = React.useMemo(
@@ -1701,12 +2406,15 @@ function TaskArchivesPanel({ onChanged }: { onChanged: () => void }) {
     [archives, selected],
   );
   const restorable = selectedArchives.filter(
-    (archive) => archive.state === "ready" || archive.state === "restore_failed",
+    (archive) =>
+      archive.state === "ready" || archive.state === "restore_failed",
   );
   const deletable = selectedArchives.filter(
     (archive) => archive.state === "ready" || archive.state === "delete_failed",
   );
-  const selectedAll = selectable.length > 0 && selectable.every((archive) => selected.has(archive.id));
+  const selectedAll =
+    selectable.length > 0 &&
+    selectable.every((archive) => selected.has(archive.id));
   const selectedSome = selectable.some((archive) => selected.has(archive.id));
 
   const afterAction = React.useCallback(() => {
@@ -1734,10 +2442,11 @@ function TaskArchivesPanel({ onChanged }: { onChanged: () => void }) {
       const failed = result.items.length - succeeded;
       for (const item of result.items) {
         const archiveID = Number(item.archive_id ?? item.id);
-        if (item.ok && Number.isSafeInteger(archiveID) && archiveID > 0) pendingRestoreIDs.current.add(archiveID);
+        if (item.ok && Number.isSafeInteger(archiveID) && archiveID > 0)
+          pendingRestoreIDs.current.add(archiveID);
       }
-      if (succeeded > 0) toast.success(`Added ${succeeded} task(s) to restore queue`);
-      if (failed > 0) toast.error(`${failed} task(s) could not be restored`);
+      if (succeeded > 0) toast.success(`Added ${succeeded} tasks to restore queue`);
+      if (failed > 0) toast.error(`${failed} tasks cannot be restored`);
       afterAction();
     } catch (error) {
       toast.error(`Restore failed: ${(error as Error).message}`);
@@ -1761,8 +2470,9 @@ function TaskArchivesPanel({ onChanged }: { onChanged: () => void }) {
           : await api.deleteTaskArchives(items.map((archive) => archive.id));
       const succeeded = result.items.filter((item) => item.ok).length;
       const failed = result.items.length - succeeded;
-      if (succeeded > 0) toast.success(`Added ${succeeded} archive(s) to permanent delete queue`);
-      if (failed > 0) toast.error(`${failed} archive(s) could not be deleted`);
+      if (succeeded > 0)
+        toast.success(`Added ${succeeded} archives to permanent delete queue`);
+      if (failed > 0) toast.error(`${failed} archives cannot be deleted`);
       afterAction();
     } catch (error) {
       toast.error(`Permanent delete failed: ${(error as Error).message}`);
@@ -1772,10 +2482,13 @@ function TaskArchivesPanel({ onChanged }: { onChanged: () => void }) {
 
   async function retry(archive: TaskArchive) {
     try {
-      if (archive.state === "archive_failed") await api.archiveTask(String(archive.task_id));
-      if (archive.state === "restore_failed") await api.restoreTaskArchive(archive.id);
-      if (archive.state === "delete_failed") await api.deleteTaskArchive(archive.id);
-      toast.success("Re-queued for processing");
+      if (archive.state === "archive_failed")
+        await api.archiveTask(String(archive.task_id));
+      if (archive.state === "restore_failed")
+        await api.restoreTaskArchive(archive.id);
+      if (archive.state === "delete_failed")
+        await api.deleteTaskArchive(archive.id);
+      toast.success("Re-added to processing queue");
       afterAction();
     } catch (error) {
       toast.error(`Retry failed: ${(error as Error).message}`);
@@ -1806,30 +2519,38 @@ function TaskArchivesPanel({ onChanged }: { onChanged: () => void }) {
             }}
           >
             <SelectTrigger className="w-36">
-              <SelectValue placeholder="Process Status" />
+              <SelectValue placeholder="Processing status" />
             </SelectTrigger>
             <SelectContent>
               <SelectGroup>
-                <SelectItem value="all">All Statuses</SelectItem>
-                <SelectItem value="archive_queued">Archive Queued</SelectItem>
+                <SelectItem value="all">All statuses</SelectItem>
+                <SelectItem value="archive_queued">Queued for archive</SelectItem>
                 <SelectItem value="archiving">Archiving</SelectItem>
-                <SelectItem value="ready">Ready to Restore</SelectItem>
-                <SelectItem value="restore_queued">Restore Queued</SelectItem>
+                <SelectItem value="ready">Restorable</SelectItem>
+                <SelectItem value="restore_queued">Queued for restore</SelectItem>
                 <SelectItem value="restoring">Restoring</SelectItem>
-                <SelectItem value="delete_queued">Delete Queued</SelectItem>
+                <SelectItem value="delete_queued">Queued for delete</SelectItem>
                 <SelectItem value="deleting">Deleting</SelectItem>
-                <SelectItem value="archive_failed">Archive Failed</SelectItem>
-                <SelectItem value="restore_failed">Restore Failed</SelectItem>
-                <SelectItem value="delete_failed">Delete Failed</SelectItem>
+                <SelectItem value="archive_failed">Archive failed</SelectItem>
+                <SelectItem value="restore_failed">Restore failed</SelectItem>
+                <SelectItem value="delete_failed">Delete failed</SelectItem>
               </SelectGroup>
             </SelectContent>
           </Select>
-          <span className="text-muted-foreground text-xs tabular-nums">{total} archive(s)</span>
+          <span className="text-muted-foreground text-xs tabular-nums">
+            {total} archives
+          </span>
           {selectedArchives.length > 0 && (
             <>
-              <span className="text-xs tabular-nums">{selectedArchives.length} selected</span>
+              <span className="text-xs tabular-nums">
+                Selected {selectedArchives.length}
+              </span>
               {restorable.length > 0 && (
-                <Button size="sm" variant="outline" onClick={() => void restoreMany(restorable)}>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void restoreMany(restorable)}
+                >
                   <Undo2Icon data-icon="inline-start" />
                   Restore {restorable.length}
                 </Button>
@@ -1841,7 +2562,7 @@ function TaskArchivesPanel({ onChanged }: { onChanged: () => void }) {
                   trigger={
                     <Button size="sm" variant="destructive">
                       <Trash2Icon data-icon="inline-start" />
-                      Delete Permanently {deletable.length}
+                      Permanently delete {deletable.length}
                     </Button>
                   }
                 />
@@ -1856,8 +2577,10 @@ function TaskArchivesPanel({ onChanged }: { onChanged: () => void }) {
         ) : archives.length === 0 ? (
           <Empty className="mx-4 border border-dashed lg:mx-6">
             <EmptyHeader>
-              <EmptyTitle>No Task Archives</EmptyTitle>
-              <EmptyDescription>Paused or completed tasks can be archived from the active tasks list.</EmptyDescription>
+              <EmptyTitle>No task archives</EmptyTitle>
+              <EmptyDescription>
+                Paused or terminal tasks can be archived from the current task list.
+              </EmptyDescription>
             </EmptyHeader>
           </Empty>
         ) : (
@@ -1866,30 +2589,45 @@ function TaskArchivesPanel({ onChanged }: { onChanged: () => void }) {
               <TableRow>
                 <TableHead className="w-10">
                   <Checkbox
-                    checked={selectedAll || (selectedSome ? "indeterminate" : false)}
-                    onCheckedChange={(checked) =>
-                      setSelected(checked === true ? new Set(selectable.map((archive) => archive.id)) : new Set())
+                    checked={
+                      selectedAll || (selectedSome ? "indeterminate" : false)
                     }
-                    aria-label="Select archives on current page"
+                    onCheckedChange={(checked) =>
+                      setSelected(
+                        checked === true
+                          ? new Set(selectable.map((archive) => archive.id))
+                          : new Set(),
+                      )
+                    }
+                    aria-label="Select all archives on this page"
                   />
                 </TableHead>
                 <TableHead>Task</TableHead>
-                <TableHead>Original Status</TableHead>
+                <TableHead>Original status</TableHead>
                 <TableHead>Category</TableHead>
-                <TableHead>Archived At</TableHead>
-                <TableHead>Compressed Size</TableHead>
-                <TableHead>Data Volume</TableHead>
-                <TableHead className="min-w-44">Process Status</TableHead>
+                <TableHead>Archive time</TableHead>
+                <TableHead>Compressed size</TableHead>
+                <TableHead>Data volume</TableHead>
+                <TableHead className="min-w-44">Processing status</TableHead>
                 <TableHead className="text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {archives.map((archive) => {
                 const processing = ARCHIVE_PROCESSING_STATES.has(archive.state);
-                const canRestore = archive.state === "ready" || archive.state === "restore_failed";
-                const canDelete = archive.state === "ready" || archive.state === "delete_failed";
+                const canRestore =
+                  archive.state === "ready" ||
+                  archive.state === "restore_failed";
+                const canDelete =
+                  archive.state === "ready" ||
+                  archive.state === "delete_failed";
                 return (
-                  <TableRow key={archive.id} data-state={selected.has(archive.id) ? "selected" : undefined}>
+                  <TableRow
+                    key={archive.id}
+                    data-state={
+                      selected.has(archive.id) ? "selected" : undefined
+                    }
+                  >
                     <TableCell>
                       <Checkbox
                         checked={selected.has(archive.id)}
@@ -1908,7 +2646,9 @@ function TaskArchivesPanel({ onChanged }: { onChanged: () => void }) {
                     <TableCell className="max-w-sm">
                       <div className="flex min-w-0 flex-col gap-0.5">
                         <span className="truncate font-medium">
-                          {archive.task_name || archive.task_description || `Task #${archive.task_id}`}
+                          {archive.task_name ||
+                            archive.task_description ||
+                            `Task #${archive.task_id}`}
                         </span>
                         <span className="text-muted-foreground truncate text-xs">
                           #{archive.task_id} · {archive.task_description}
@@ -1916,25 +2656,35 @@ function TaskArchivesPanel({ onChanged }: { onChanged: () => void }) {
                       </div>
                     </TableCell>
                     <TableCell>
-                      <StatusBadge domain="task" value={archive.original_status} dot />
+                      <StatusBadge
+                        domain="task"
+                        value={archive.original_status}
+                        dot
+                      />
                     </TableCell>
-                    <TableCell className="text-muted-foreground">{archive.category_name || "Uncategorized"}</TableCell>
+                    <TableCell className="text-muted-foreground">
+                      {archive.category_name || "Uncategorized"}
+                    </TableCell>
                     <TableCell className="text-muted-foreground whitespace-nowrap text-xs">
                       {archiveDate(archive.archived_at || archive.requested_at)}
                     </TableCell>
                     <TableCell
                       className="whitespace-nowrap text-xs"
-                      title={`Original size: ${formatArchiveBytes(archive.original_size)}`}
+                      title={`Compressed from ${formatArchiveBytes(archive.original_size)}`}
                     >
                       {archiveCompressionLabel(archive)}
                     </TableCell>
-                    <TableCell className="text-xs tabular-nums">{archiveDataTotal(archive).toLocaleString()}</TableCell>
+                    <TableCell className="text-xs tabular-nums">
+                      {archiveDataTotal(archive).toLocaleString()}
+                    </TableCell>
                     <TableCell>
                       <div className="flex min-w-0 flex-col gap-1.5">
                         <ArchiveStateBadge state={archive.state} />
                         {processing && <Progress value={archive.progress} />}
                         {archive.error && (
-                          <p className="text-destructive text-xs [overflow-wrap:anywhere]">{archive.error}</p>
+                          <p className="text-destructive text-xs [overflow-wrap:anywhere]">
+                            {archive.error}
+                          </p>
                         )}
                         {[...new Set(archive.warnings ?? [])].map((warning) => (
                           <p
@@ -1952,37 +2702,51 @@ function TaskArchivesPanel({ onChanged }: { onChanged: () => void }) {
                     <TableCell className="text-right">
                       <div className="flex justify-end gap-0.5">
                         {ARCHIVE_FAILED_STATES.has(archive.state) && (
-                          <Button
-                            size="icon"
-                            variant="ghost"
-                            onClick={() => void retry(archive)}
-                            aria-label="Retry archive operation"
-                            title="Retry"
-                          >
-                            <Undo2Icon />
-                          </Button>
+                          <TaskActionTooltip label="Retry archive operation" description="Re-execute the last failed archive, restore, or delete operation.">
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              onClick={() => void retry(archive)}
+                              aria-label="Retry archive operation"
+                            >
+                              <Undo2Icon />
+                            </Button>
+                          </TaskActionTooltip>
                         )}
                         {canRestore && (
-                          <Button
-                            size="icon"
-                            variant="ghost"
-                            onClick={() => void restoreMany([archive])}
-                            aria-label="Restore task"
-                            title="Restore task"
-                          >
-                            <Undo2Icon />
-                          </Button>
+                          <TaskActionTooltip label="Restore task" description="Restore archived task and related records to the current task list.">
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              onClick={() => void restoreMany([archive])}
+                              aria-label="Restore task"
+                            >
+                              <Undo2Icon />
+                            </Button>
+                          </TaskActionTooltip>
                         )}
                         {canDelete && (
-                          <ArchiveDeleteDialog
-                            archives={[archive]}
-                            onConfirm={() => deleteMany([archive])}
-                            trigger={
-                              <Button size="icon" variant="ghost" aria-label="Permanently delete archive" title="Delete permanently">
-                                <Trash2Icon />
-                              </Button>
-                            }
-                          />
+                          <Tooltip delayDuration={200}>
+                            <ArchiveDeleteDialog
+                              archives={[archive]}
+                              onConfirm={() => deleteMany([archive])}
+                              trigger={
+                                <TooltipTrigger asChild>
+                                  <Button
+                                    size="icon"
+                                    variant="ghost"
+                                    aria-label="Permanently delete archive"
+                                  >
+                                    <Trash2Icon />
+                                  </Button>
+                                </TooltipTrigger>
+                              }
+                            />
+                            <TooltipContent side="top" sideOffset={6} className="block max-w-64 space-y-1 text-left leading-relaxed">
+                              <p className="font-medium">Permanently delete archive</p>
+                              <p>Delete this archive and its saved data. Cannot be restored after deletion. Confirmation required after click.</p>
+                            </TooltipContent>
+                          </Tooltip>
                         )}
                       </div>
                     </TableCell>
@@ -2023,7 +2787,7 @@ const deleteOptionKeys: (keyof DeleteTaskOptions)[] = [
   "delete_llm_records",
 ];
 
-// DeleteOptionFields renders the "Also clean up linked data" checkbox block shared by the
+// DeleteOptionFields renders the "Clean up associated data" checkbox block shared by the
 // single-task and bulk delete dialogs. idPrefix keeps the label/input ids unique when
 // several dialogs live in the same table.
 function DeleteOptionFields({
@@ -2061,7 +2825,7 @@ function DeleteOptionFields({
 
   return (
     <FieldSet disabled={disabled}>
-      <FieldLegend variant="label">Also Clean Up Linked Data</FieldLegend>
+      <FieldLegend variant="label">Clean up associated data</FieldLegend>
       <FieldGroup className="gap-3">
         <Field orientation="horizontal">
           <Checkbox
@@ -2070,63 +2834,96 @@ function DeleteOptionFields({
             onCheckedChange={(checked) => updateAllOptions(checked === true)}
           />
           <FieldContent>
-            <FieldLabel htmlFor={`delete-all-${idPrefix}`}>Delete All</FieldLabel>
-            <FieldDescription>Select all linked data below, including assets, traffic, files, findings, and LLM request/response records.</FieldDescription>
+              <FieldLabel htmlFor={`delete-all-${idPrefix}`}>Delete all</FieldLabel>
+              <FieldDescription>
+                Select all associated data below, including assets, traffic, files, vulnerabilities and LLM
+                request/response records.
+              </FieldDescription>
           </FieldContent>
         </Field>
         <Field orientation="horizontal">
           <Checkbox
             id={`delete-assets-${idPrefix}`}
             checked={options.delete_assets}
-            onCheckedChange={(checked) => updateOption("delete_assets", checked === true)}
+            onCheckedChange={(checked) =>
+              updateOption("delete_assets", checked === true)
+            }
           />
           <FieldContent>
-            <FieldLabel htmlFor={`delete-assets-${idPrefix}`}>Linked Assets</FieldLabel>
-            <FieldDescription>Delete assets exclusive to this task; shared assets are only unlinked from this task.</FieldDescription>
+              <FieldLabel htmlFor={`delete-assets-${idPrefix}`}>
+                Associated assets
+              </FieldLabel>
+              <FieldDescription>
+                Delete assets belonging only to this task; shared assets only have this task association removed.
+              </FieldDescription>
           </FieldContent>
         </Field>
         <Field orientation="horizontal">
           <Checkbox
             id={`delete-traffic-${idPrefix}`}
             checked={options.delete_traffic}
-            onCheckedChange={(checked) => updateOption("delete_traffic", checked === true)}
+            onCheckedChange={(checked) =>
+              updateOption("delete_traffic", checked === true)
+            }
           />
           <FieldContent>
-            <FieldLabel htmlFor={`delete-traffic-${idPrefix}`}>Linked Traffic</FieldLabel>
-            <FieldDescription>Delete by exact hostname of linked assets; traffic on shared hosts still referenced by other tasks is preserved.</FieldDescription>
+              <FieldLabel htmlFor={`delete-traffic-${idPrefix}`}>
+                Associated traffic
+              </FieldLabel>
+              <FieldDescription>
+                Delete by exact hostname of associated assets; shared host traffic still referenced by other tasks is retained.
+              </FieldDescription>
           </FieldContent>
         </Field>
         <Field orientation="horizontal">
           <Checkbox
             id={`delete-files-${idPrefix}`}
             checked={options.delete_files}
-            onCheckedChange={(checked) => updateOption("delete_files", checked === true)}
+            onCheckedChange={(checked) =>
+              updateOption("delete_files", checked === true)
+            }
           />
           <FieldContent>
-            <FieldLabel htmlFor={`delete-files-${idPrefix}`}>Task Files</FieldLabel>
-            <FieldDescription>Delete uploaded files, command outputs, and other artifacts in the task working directory.</FieldDescription>
+              <FieldLabel htmlFor={`delete-files-${idPrefix}`}>
+                Task files
+              </FieldLabel>
+              <FieldDescription>
+                Delete uploaded files, command outputs and other artifacts in this task's working directory.
+              </FieldDescription>
           </FieldContent>
         </Field>
         <Field orientation="horizontal">
           <Checkbox
             id={`delete-findings-${idPrefix}`}
             checked={options.delete_findings}
-            onCheckedChange={(checked) => updateOption("delete_findings", checked === true)}
+            onCheckedChange={(checked) =>
+              updateOption("delete_findings", checked === true)
+            }
           />
           <FieldContent>
-            <FieldLabel htmlFor={`delete-findings-${idPrefix}`}>Linked Findings</FieldLabel>
-            <FieldDescription>Permanently delete standalone finding records and vulnerability reports produced by this task.</FieldDescription>
+              <FieldLabel htmlFor={`delete-findings-${idPrefix}`}>
+                Associated findings
+              </FieldLabel>
+              <FieldDescription>
+                Permanently delete standalone finding records and finding reports produced by this task.
+              </FieldDescription>
           </FieldContent>
         </Field>
         <Field orientation="horizontal">
           <Checkbox
             id={`delete-llm-records-${idPrefix}`}
             checked={options.delete_llm_records}
-            onCheckedChange={(checked) => updateOption("delete_llm_records", checked === true)}
+            onCheckedChange={(checked) =>
+              updateOption("delete_llm_records", checked === true)
+            }
           />
           <FieldContent>
-            <FieldLabel htmlFor={`delete-llm-records-${idPrefix}`}>LLM Request/Response Records</FieldLabel>
-            <FieldDescription>Permanently delete recorded LLM requests, responses, token usage, and error details for this task.</FieldDescription>
+              <FieldLabel htmlFor={`delete-llm-records-${idPrefix}`}>
+                LLM request/response records
+              </FieldLabel>
+              <FieldDescription>
+                Permanently delete LLM requests, responses, tokens and error details recorded for this task.
+              </FieldDescription>
           </FieldContent>
         </Field>
       </FieldGroup>
@@ -2143,7 +2940,8 @@ function DeleteTaskDialog({
 }) {
   const [open, setOpen] = React.useState(false);
   const [deleting, setDeleting] = React.useState(false);
-  const [options, setOptions] = React.useState<DeleteTaskOptions>(emptyDeleteOptions);
+  const [options, setOptions] =
+    React.useState<DeleteTaskOptions>(emptyDeleteOptions);
 
   const handleOpenChange = (next: boolean) => {
     if (deleting) return;
@@ -2163,30 +2961,39 @@ function DeleteTaskDialog({
 
   return (
     <AlertDialog open={open} onOpenChange={handleOpenChange}>
-      <AlertDialogTrigger asChild>
-        <Button size="icon" variant="outline" aria-label="Delete task">
-          <Trash2Icon className="text-destructive" />
-        </Button>
-      </AlertDialogTrigger>
+        <TaskActionTooltip label="Delete task" description="Delete task and execution records; choose whether to clean up associated data in the confirm dialog.">
+        <AlertDialogTrigger asChild>
+          <Button size="icon" variant="outline" aria-label="Delete task">
+            <Trash2Icon className="text-destructive" />
+          </Button>
+        </AlertDialogTrigger>
+      </TaskActionTooltip>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Delete Task #{task.id}?</AlertDialogTitle>
+          <AlertDialogTitle>Confirm delete task #{task.id}?</AlertDialogTitle>
           <AlertDialogDescription className="break-words">
             {task.description ? (
               <>
-                &ldquo;
+                "
                 <span className="break-all">
-                  {task.description.length > 80 ? `${task.description.slice(0, 80)}…` : task.description}
+                  {task.description.length > 80
+                    ? `${task.description.slice(0, 80)}…`
+                    : task.description}
                 </span>
-                &rdquo;
+                "
               </>
             ) : (
               "This task"
             )}
-             — its execution records and exploration graph will be permanently deleted.
+            's execution records and exploration links will be permanently deleted.
           </AlertDialogDescription>
         </AlertDialogHeader>
-        <DeleteOptionFields idPrefix={task.id} options={options} onOptionsChange={setOptions} disabled={deleting} />
+        <DeleteOptionFields
+          idPrefix={task.id}
+          options={options}
+          onOptionsChange={setOptions}
+          disabled={deleting}
+        />
         <AlertDialogFooter>
           <AlertDialogCancel disabled={deleting}>Cancel</AlertDialogCancel>
           <AlertDialogAction
@@ -2236,16 +3043,18 @@ function MoveTasksCategoryDialog({
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogTrigger asChild>
         <Button size="sm" variant="outline">
-          <FolderInputIcon data-icon="inline-start" /> Change Category
+          <FolderInputIcon data-icon="inline-start" /> Modify category
         </Button>
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Change category for {count} selected task(s)</DialogTitle>
-          <DialogDescription>The target category applies to all selected tasks; choosing "Uncategorized" removes them from their current category.</DialogDescription>
+          <DialogTitle>Modify category for {count} selected tasks</DialogTitle>
+          <DialogDescription>
+            Target category applies to all selected tasks; choosing "Uncategorized" moves them out of their current category.
+          </DialogDescription>
         </DialogHeader>
         <Field>
-          <FieldLabel htmlFor="bulk-category">Target Category</FieldLabel>
+          <FieldLabel htmlFor="bulk-category">Target category</FieldLabel>
           <Select value={target} onValueChange={setTarget} disabled={moving}>
             <SelectTrigger id="bulk-category" className="w-full">
               <SelectValue placeholder="Select category" />
@@ -2261,9 +3070,13 @@ function MoveTasksCategoryDialog({
               </SelectGroup>
             </SelectContent>
           </Select>
-          {categories.length === 0 && <FieldDescription>No categories yet; create one first in "Manage Categories".</FieldDescription>}
+          {categories.length === 0 && (
+            <FieldDescription>
+              No categories yet; create one via "Category management" first.
+            </FieldDescription>
+          )}
         </Field>
-        <DialogFooter>
+          <DialogFooter>
           <DialogClose asChild>
             <Button variant="outline" disabled={moving}>
               Cancel
@@ -2272,7 +3085,9 @@ function MoveTasksCategoryDialog({
           <Button
             disabled={moving}
             onClick={() => {
-              void onMove(target === UNCATEGORIZED_VALUE ? undefined : Number(target)).then(() => setOpen(false));
+              void onMove(
+                target === UNCATEGORIZED_VALUE ? undefined : Number(target),
+              ).then(() => setOpen(false));
             }}
           >
             {moving && <Spinner data-icon="inline-start" />}
@@ -2289,12 +3104,17 @@ function BulkDeleteTasksDialog({
   onDelete,
 }: {
   ids: string[];
-  onDelete: (ids: string[], options: DeleteTaskOptions, onProgress: (done: number) => void) => Promise<void>;
+  onDelete: (
+    ids: string[],
+    options: DeleteTaskOptions,
+    onProgress: (done: number) => void,
+  ) => Promise<void>;
 }) {
   const [open, setOpen] = React.useState(false);
   const [deleting, setDeleting] = React.useState(false);
   const [done, setDone] = React.useState(0);
-  const [options, setOptions] = React.useState<DeleteTaskOptions>(emptyDeleteOptions);
+  const [options, setOptions] =
+    React.useState<DeleteTaskOptions>(emptyDeleteOptions);
 
   const handleOpenChange = (next: boolean) => {
     if (deleting) return;
@@ -2320,14 +3140,16 @@ function BulkDeleteTasksDialog({
     <AlertDialog open={open} onOpenChange={handleOpenChange}>
       <AlertDialogTrigger asChild>
         <Button size="sm" variant="outline">
-          <Trash2Icon className="text-destructive" /> Delete Selected ({ids.length})
+          <Trash2Icon className="text-destructive" /> Delete selected {ids.length}
         </Button>
       </AlertDialogTrigger>
       <AlertDialogContent className="max-h-[85vh] overflow-y-auto">
         <AlertDialogHeader>
-          <AlertDialogTitle>Delete {ids.length} selected task(s)?</AlertDialogTitle>
+          <AlertDialogTitle>
+            Confirm deleting {ids.length} selected tasks?
+          </AlertDialogTitle>
           <AlertDialogDescription>
-            Execution records and exploration graphs for these tasks will be permanently deleted. The cleanup options below apply to all selected tasks.
+            Execution records and exploration chains of these tasks will be permanently deleted. The cleanup options below apply uniformly to all selected tasks.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <div className="text-muted-foreground flex flex-wrap gap-1 text-xs">
@@ -2336,9 +3158,16 @@ function BulkDeleteTasksDialog({
               #{id}
             </code>
           ))}
-          {ids.length > 30 && <span className="self-center">…{ids.length} total</span>}
+          {ids.length > 30 && (
+            <span className="self-center">… and {ids.length} more</span>
+          )}
         </div>
-        <DeleteOptionFields idPrefix="bulk" options={options} onOptionsChange={setOptions} disabled={deleting} />
+        <DeleteOptionFields
+          idPrefix="bulk"
+          options={options}
+          onOptionsChange={setOptions}
+          disabled={deleting}
+        />
         <AlertDialogFooter>
           <AlertDialogCancel disabled={deleting}>Cancel</AlertDialogCancel>
           <AlertDialogAction
@@ -2350,7 +3179,9 @@ function BulkDeleteTasksDialog({
             }}
           >
             {deleting && <Spinner data-icon="inline-start" />}
-            {deleting ? `Deleting ${done}/${ids.length}` : `Delete ${ids.length} Task(s)`}
+            {deleting
+              ? `Deleting ${done}/${ids.length}`
+              : `Delete ${ids.length} tasks`}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
@@ -2358,8 +3189,8 @@ function BulkDeleteTasksDialog({
   );
 }
 
-// CreateTaskSheet is the New Task drawer. Its form state lives HERE, not in TasksPage: with
-// description/goal held by the page component every keystroke re-rendered the whole task table
+// CreateTaskSheet is the 新建任务 drawer. Its form state lives HERE, not in TasksPage: with
+// 描述/目标 held by the page component every keystroke re-rendered the whole task table
 // behind the drawer (plus its sticky column and 20 AlertDialog trees), which showed up as
 // input lag. Now typing only re-renders the drawer.
 function SourceTaskPicker({
@@ -2373,7 +3204,10 @@ function SourceTaskPicker({
   onValueChange: (value: string[]) => void;
   portalContainer?: React.RefObject<HTMLElement | null>;
 }) {
-  const tasksByID = React.useMemo(() => new Map(tasks.map((task) => [task.id, task])), [tasks]);
+  const tasksByID = React.useMemo(
+    () => new Map(tasks.map((task) => [task.id, task])),
+    [tasks],
+  );
   const taskIDs = React.useMemo(() => tasks.map((task) => task.id), [tasks]);
   const atLimit = value.length >= MAX_SOURCE_TASKS;
 
@@ -2400,7 +3234,7 @@ function SourceTaskPicker({
         </ComboboxValue>
         <ComboboxChipsInput
           id="source-tasks"
-          placeholder={atLimit ? `Up to ${MAX_SOURCE_TASKS} linked tasks` : "Search task ID, description, or goal"}
+              placeholder={atLimit ? `Up to ${MAX_SOURCE_TASKS} tasks can be linked` : "Search task ID, description or goal"}
           disabled={atLimit}
         />
       </ComboboxChips>
@@ -2410,13 +3244,21 @@ function SourceTaskPicker({
           {(taskID) => {
             const task = tasksByID.get(taskID);
             return (
-              <ComboboxItem key={taskID} value={taskID} disabled={atLimit && !value.includes(taskID)}>
+              <ComboboxItem
+                key={taskID}
+                value={taskID}
+                disabled={atLimit && !value.includes(taskID)}
+              >
                 <div className="flex min-w-0 flex-1 items-center gap-2">
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium">
                       #{taskID} · {task?.description ?? "Unknown task"}
                     </p>
-                    {task?.goal && <p className="text-muted-foreground truncate text-xs">{task.goal}</p>}
+                    {task?.goal && (
+                      <p className="text-muted-foreground truncate text-xs">
+                        {task.goal}
+                      </p>
+                    )}
                   </div>
                   {task && <StatusBadge domain="task" value={task.status} />}
                 </div>
@@ -2429,8 +3271,11 @@ function SourceTaskPicker({
   );
 }
 
-// CategoryPicker is the single-select category picker in New Task: search existing categories, or type a new name
-// and press Enter (or click "Create" in the dropdown) to create and select it on the fly. Categories are global resources.
+// CategoryPicker is the single-select category picker in new task creation: search existing
+// categories; entering a name not in the library and pressing Enter (or clicking "Create" in
+// the dropdown) immediately creates the category and selects it, displayed as a removable tag.
+// Categories are global resources, so immediate creation here is equivalent to manually creating
+// one in "Category Management". Only one category allowed.
 function CategoryPicker({
   categories,
   value,
@@ -2446,31 +3291,38 @@ function CategoryPicker({
 }) {
   const [inputValue, setInputValue] = React.useState("");
   const [creating, setCreating] = React.useState(false);
-  // Newly created categories wait for parent refetch to appear in `categories`; cache locally so the selected chip
-  // does not briefly display as "Unknown category".
+  // Newly created category won't flow back to categories until parent re-fetches, keep a local
+  // copy so the selected chip and dropdown don't show "Unknown category" during this window.
   const [localExtra, setLocalExtra] = React.useState<TaskCategory[]>([]);
 
   const allCategories = React.useMemo(() => {
     const byID = new Map<number, TaskCategory>();
     for (const category of categories) byID.set(category.id, category);
-    for (const category of localExtra) if (!byID.has(category.id)) byID.set(category.id, category);
+    for (const category of localExtra)
+      if (!byID.has(category.id)) byID.set(category.id, category);
     return [...byID.values()];
   }, [categories, localExtra]);
 
-  const byID = React.useMemo(() => new Map(allCategories.map((c) => [String(c.id), c])), [allCategories]);
-  const categoryIDs = React.useMemo(() => allCategories.map((c) => String(c.id)), [allCategories]);
+  const byID = React.useMemo(
+    () => new Map(allCategories.map((c) => [String(c.id), c])),
+    [allCategories],
+  );
+  const categoryIDs = React.useMemo(
+    () => allCategories.map((c) => String(c.id)),
+    [allCategories],
+  );
   const selectedIDs = value != null ? [String(value)] : [];
 
   const trimmed = inputValue.trim();
   const lower = trimmed.toLowerCase();
-  // Match base-ui default substring filtering to check whether any related categories exist.
+  // 与 base-ui 默认子串过滤保持一致，用来判断「有没有相关分类」。
   const matchCount = trimmed
     ? allCategories.filter((c) => c.name.toLowerCase().includes(lower)).length
     : allCategories.length;
 
   const createAndSelect = async () => {
     if (!trimmed || creating) return;
-    // Select directly if an exact name match already exists instead of creating a duplicate.
+    // 精确同名已存在则直接选中，不重复创建。
     const existing = allCategories.find((c) => c.name.toLowerCase() === lower);
     if (existing) {
       onValueChange(existing.id);
@@ -2499,7 +3351,7 @@ function CategoryPicker({
       multiple
       value={selectedIDs}
       onValueChange={(next: string[]) => {
-        // Single-select: keep the most recently picked item; removing the chip resets to uncategorized.
+        // 单选：取最新选中的一个；移除 chip（清空）则回到未分类。
         const last = next[next.length - 1];
         onValueChange(last ? Number(last) : undefined);
         setInputValue("");
@@ -2510,14 +3362,18 @@ function CategoryPicker({
       <ComboboxChips>
         <ComboboxValue>
           {selectedIDs.map((id) => (
-            <ComboboxChip key={id}>{byID.get(id)?.name ?? "Unknown category"}</ComboboxChip>
+            <ComboboxChip key={id}>
+              {byID.get(id)?.name ?? "Unknown category"}
+            </ComboboxChip>
           ))}
         </ComboboxValue>
         <ComboboxChipsInput
           id="task-category"
-          placeholder={selectedIDs.length ? "" : "Search categories, or type a new name and press Enter to create"}
+          placeholder={
+            selectedIDs.length ? "" : "Search categories, or type a new name and press Enter to create"
+          }
           onKeyDown={(e) => {
-            // Press Enter when there are no matches to create; when matches exist, preserve base-ui Enter behavior to select the highlighted item.
+            // 完全无匹配时回车 = 创建；有匹配项时保留 base-ui 的「回车选中高亮项」。
             if (e.key === "Enter" && matchCount === 0 && trimmed) {
               e.preventDefault();
               void createAndSelect();
@@ -2541,11 +3397,17 @@ function CategoryPicker({
               onClick={() => void createAndSelect()}
               className="flex w-full items-center gap-2 px-2 py-2 text-left text-sm hover:bg-accent hover:text-accent-foreground disabled:opacity-50"
             >
-              {creating ? <Spinner className="size-4" /> : <PlusIcon className="size-4" />}
+              {creating ? (
+                <Spinner className="size-4" />
+              ) : (
+                <PlusIcon className="size-4" />
+              )}
               Create category "{trimmed}"
             </button>
           ) : (
-            <div className="px-2 py-2 text-sm text-muted-foreground">Type a name to search or create a category</div>
+            <div className="px-2 py-2 text-sm text-muted-foreground">
+              Type a name to search or create a category
+            </div>
           ))}
       </ComboboxContent>
     </Combobox>
@@ -2562,12 +3424,12 @@ const COMPANY_SCOPE_LABELS: Record<string, string> = {
 
 function companyScopeSummary(company: Company): string {
   const rows = company.scope ?? [];
-  if (rows.length === 0) return "No asset scope configured";
+  if (rows.length === 0) return "Asset scope not configured";
   const preview = rows.slice(0, 3).map((row) => {
     const value = row.raw || row.value || row.domain || row.net || "";
     return `${COMPANY_SCOPE_LABELS[row.kind] ?? row.kind}: ${value}`;
   });
-  return `${preview.join(" · ")}${rows.length > preview.length ? ` · +${rows.length - preview.length} more` : ""}`;
+  return `${preview.join(" · ")}${rows.length > preview.length ? ` · ${rows.length - preview.length} more` : ""}`;
 }
 
 function CompanyPicker({
@@ -2585,7 +3447,10 @@ function CompanyPicker({
     () => new Map(companies.map((company) => [String(company.id), company])),
     [companies],
   );
-  const companyIDs = React.useMemo(() => companies.map((company) => String(company.id)), [companies]);
+  const companyIDs = React.useMemo(
+    () => companies.map((company) => String(company.id)),
+    [companies],
+  );
   const selectedIDs = React.useMemo(() => value.map(String), [value]);
 
   return (
@@ -2593,19 +3458,28 @@ function CompanyPicker({
       items={companyIDs}
       itemToStringValue={(companyID) => {
         const company = companiesByID.get(companyID);
-        return company ? `${company.name} ${companyScopeSummary(company)}` : companyID;
+        return company
+          ? `${company.name} ${companyScopeSummary(company)}`
+          : companyID;
       }}
       multiple
       value={selectedIDs}
-      onValueChange={(next) => onValueChange(next.map(Number).filter(Number.isFinite))}
+      onValueChange={(next) =>
+        onValueChange(next.map(Number).filter(Number.isFinite))
+      }
     >
       <ComboboxChips>
         <ComboboxValue>
           {selectedIDs.map((companyID) => (
-            <ComboboxChip key={companyID}>{companiesByID.get(companyID)?.name ?? `Company #${companyID}`}</ComboboxChip>
+            <ComboboxChip key={companyID}>
+              {companiesByID.get(companyID)?.name ?? `Company #${companyID}`}
+            </ComboboxChip>
           ))}
         </ComboboxValue>
-        <ComboboxChipsInput id="task-companies" placeholder="Search company name or asset scope" />
+        <ComboboxChipsInput
+          id="task-companies"
+          placeholder="Search company name or asset scope"
+        />
       </ComboboxChips>
       <ComboboxContent portalContainer={portalContainer}>
         <ComboboxEmpty>No matching companies</ComboboxEmpty>
@@ -2616,13 +3490,18 @@ function CompanyPicker({
               <ComboboxItem key={companyID} value={companyID}>
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                   <div className="flex min-w-0 items-center gap-2">
-                    <span className="min-w-0 flex-1 truncate font-medium">{company?.name ?? `Company #${companyID}`}</span>
+                    <span className="min-w-0 flex-1 truncate font-medium">
+                      {company?.name ?? `Company #${companyID}`}
+                    </span>
                     <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
-                      {company?.asset_count ?? 0} asset(s)
+                      {company?.asset_count ?? 0} assets
                     </span>
                   </div>
                   {company && (
-                    <span className="text-muted-foreground truncate text-xs" title={companyScopeSummary(company)}>
+                    <span
+                      className="text-muted-foreground truncate text-xs"
+                      title={companyScopeSummary(company)}
+                    >
                       {companyScopeSummary(company)}
                     </span>
                   )}
@@ -2653,7 +3532,10 @@ function CategoryDropTarget({
   disabled: boolean;
   onSelect: () => void;
 }) {
-  const { isOver, setNodeRef } = useDroppable({ id: `category:${value}`, disabled });
+  const { isOver, setNodeRef } = useDroppable({
+    id: `category:${value}`,
+    disabled,
+  });
 
   return (
     <button
@@ -2667,41 +3549,64 @@ function CategoryDropTarget({
       onClick={onSelect}
     >
       <span className="block truncate font-medium text-sm">{name}</span>
-      <span className="block truncate text-muted-foreground text-xs">{isOver ? "Release to move" : `${count} task(s)`}</span>
+          <span className="block truncate text-muted-foreground text-xs">
+            {isOver ? "Release to move" : `${count} tasks`}
+          </span>
     </button>
   );
 }
 
-function DraggableCategoryTask({ task, disabled, moving }: { task: Task; disabled: boolean; moving: boolean }) {
+function DraggableCategoryTask({
+  task,
+  disabled,
+  moving,
+}: {
+  task: Task;
+  disabled: boolean;
+  moving: boolean;
+}) {
   const { attributes, isDragging, listeners, setNodeRef } = useDraggable({
     id: `task:${task.id}`,
     disabled,
   });
 
   return (
-    <Item ref={setNodeRef} variant="outline" size="sm" className={cn(isDragging && "opacity-40")}>
+    <Item
+      ref={setNodeRef}
+      variant="outline"
+      size="sm"
+      className={cn(isDragging && "opacity-40")}
+    >
       <ItemMedia className="group-has-data-[slot=item-description]/item:self-center group-has-data-[slot=item-description]/item:translate-y-0">
         {moving ? (
           <Spinner />
         ) : (
-          <Button
-            type="button"
-            size="icon-xs"
-            variant="ghost"
-            className="touch-none cursor-grab active:cursor-grabbing"
+          <TaskActionTooltip
+            label="Move task category"
+            description="Hold and drag this icon to move the task to the target category."
             disabled={disabled}
-            {...listeners}
-            {...attributes}
-            aria-label={`Drag task #${task.id}`}
-            title="Drag task"
           >
-            <GripVerticalIcon />
-          </Button>
+            <Button
+              type="button"
+              size="icon-xs"
+              variant="ghost"
+              className="touch-none cursor-grab active:cursor-grabbing"
+              disabled={disabled}
+              {...listeners}
+              {...attributes}
+              aria-label={`Drag task #${task.id}`}
+            >
+              <GripVerticalIcon />
+            </Button>
+          </TaskActionTooltip>
         )}
       </ItemMedia>
       <ItemContent className="min-w-0">
         <ItemTitle className="w-full min-w-0">
-          <Link href={`/function/tasks/detail?id=${encodeURIComponent(task.id)}`} className="truncate hover:underline">
+          <Link
+            href={`/function/tasks/detail?id=${encodeURIComponent(task.id)}`}
+            className="truncate hover:underline"
+          >
             {task.name?.trim() || task.description || `Task #${task.id}`}
           </Link>
         </ItemTitle>
@@ -2744,7 +3649,8 @@ function CategoryManagementSheet({
   onTaskMoved: (taskID: string, category: TaskCategory | null) => void;
 }) {
   const [open, setOpen] = React.useState(false);
-  const [selectedView, setSelectedView] = React.useState<CategoryManagementView>("new");
+  const [selectedView, setSelectedView] =
+    React.useState<CategoryManagementView>("new");
   const [draftName, setDraftName] = React.useState("");
   const [saving, setSaving] = React.useState(false);
   const [deleteOpen, setDeleteOpen] = React.useState(false);
@@ -2752,6 +3658,7 @@ function CategoryManagementSheet({
   const [movingTaskID, setMovingTaskID] = React.useState<string | null>(null);
   const [activeTaskID, setActiveTaskID] = React.useState<string | null>(null);
   const wasOpen = React.useRef(false);
+  const { t } = useTranslation();
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(KeyboardSensor),
@@ -2776,19 +3683,29 @@ function CategoryManagementSheet({
 
   const selectedCategory = React.useMemo(
     () =>
-      typeof selectedView === "number" ? (categories.find((category) => category.id === selectedView) ?? null) : null,
+      typeof selectedView === "number"
+        ? (categories.find((category) => category.id === selectedView) ?? null)
+        : null,
     [categories, selectedView],
   );
 
-  const uncategorizedCount = React.useMemo(() => tasks.filter((task) => task.category_id == null).length, [tasks]);
+  const uncategorizedCount = React.useMemo(
+    () => tasks.filter((task) => task.category_id == null).length,
+    [tasks],
+  );
 
   const visibleTasks = React.useMemo(() => {
-    if (selectedView === "uncategorized") return tasks.filter((task) => task.category_id == null);
-    if (typeof selectedView === "number") return tasks.filter((task) => task.category_id === selectedView);
+    if (selectedView === "uncategorized")
+      return tasks.filter((task) => task.category_id == null);
+    if (typeof selectedView === "number")
+      return tasks.filter((task) => task.category_id === selectedView);
     return [];
   }, [selectedView, tasks]);
 
-  const activeTask = React.useMemo(() => tasks.find((task) => task.id === activeTaskID) ?? null, [activeTaskID, tasks]);
+  const activeTask = React.useMemo(
+    () => tasks.find((task) => task.id === activeTaskID) ?? null,
+    [activeTaskID, tasks],
+  );
 
   const selectCategory = (category: TaskCategory) => {
     setSelectedView(category.id);
@@ -2822,7 +3739,9 @@ function CategoryManagementSheet({
       }
       onChanged();
     } catch (error) {
-      toast.error(`Failed to ${selectedView === "new" ? "create" : "update"} category: ${(error as Error).message}`);
+        toast.error(
+          `${selectedView === "new" ? "Create" : "Update"} category failed: ${(error as Error).message}`,
+        );
     } finally {
       setSaving(false);
     }
@@ -2837,7 +3756,7 @@ function CategoryManagementSheet({
       const next = categories.find((category) => category.id !== deletedID);
       if (next) selectCategory(next);
       else selectUncategorized();
-      toast.success("Category deleted; associated tasks moved to Uncategorized");
+      toast.success("Category deleted, associated tasks moved to uncategorized");
       setDeleteOpen(false);
       onChanged();
     } catch (error) {
@@ -2850,12 +3769,18 @@ function CategoryManagementSheet({
   async function moveTask(task: Task, destination: string) {
     if (movingTaskID) return;
     const category =
-      destination === "uncategorized" ? null : (categories.find((item) => item.id === Number(destination)) ?? null);
+      destination === "uncategorized"
+        ? null
+        : (categories.find((item) => item.id === Number(destination)) ?? null);
     if (destination !== "uncategorized" && !category) {
-      toast.error("Target category does not exist; please refresh and try again");
+      toast.error("Target category does not exist, please refresh and retry");
       return;
     }
-    if (task.category_id === category?.id || (task.category_id == null && category == null)) return;
+    if (
+      task.category_id === category?.id ||
+      (task.category_id == null && category == null)
+    )
+      return;
 
     setMovingTaskID(task.id);
     try {
@@ -2876,7 +3801,9 @@ function CategoryManagementSheet({
 
   function handleDragEnd(event: DragEndEvent) {
     const activeID = String(event.active.id);
-    const taskID = activeID.startsWith("task:") ? activeID.slice("task:".length) : null;
+    const taskID = activeID.startsWith("task:")
+      ? activeID.slice("task:".length)
+      : null;
     setActiveTaskID(null);
     if (!taskID || !event.over) return;
     const destination = String(event.over.id);
@@ -2886,7 +3813,11 @@ function CategoryManagementSheet({
     void moveTask(task, destination.slice("category:".length));
   }
 
-  const saveLabel = saving ? "Saving" : selectedView === "new" ? "Create Category" : "Save Changes";
+  const saveLabel = saving
+    ? t("tasks.category.saving")
+    : selectedView === "new"
+      ? t("tasks.category.creating")
+      : t("tasks.category.saving_changes");
 
   return (
     <>
@@ -2894,13 +3825,15 @@ function CategoryManagementSheet({
         <SheetTrigger asChild>
           <Button size="sm" variant="outline">
             <TagsIcon data-icon="inline-start" />
-            Categories
+              {t("tasks.category.manage")}
           </Button>
         </SheetTrigger>
         <SheetContent className="grid h-full w-full! max-w-none! grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden p-0 sm:w-[48rem]! sm:max-w-[48rem]!">
           <SheetHeader className="border-b px-6 py-5">
-            <SheetTitle>Manage Task Categories</SheetTitle>
-            <SheetDescription>Categories are used for filtering and organizing tasks; changes do not affect task execution, and deleting a category moves its tasks to Uncategorized.</SheetDescription>
+            <SheetTitle>{t("tasks.category.title")}</SheetTitle>
+            <SheetDescription>
+              {t("tasks.category.description")}
+            </SheetDescription>
           </SheetHeader>
           <DndContext
             sensors={sensors}
@@ -2910,15 +3843,20 @@ function CategoryManagementSheet({
           >
             <div className="grid min-h-0 overflow-y-auto lg:grid-cols-[15rem_minmax(0,1fr)] lg:overflow-hidden">
               <div className="flex min-h-0 flex-col border-b p-3 lg:border-r lg:border-b-0">
-                <Button type="button" variant="outline" className="w-full" onClick={startNew}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="w-full"
+                  onClick={startNew}
+                >
                   <PlusIcon data-icon="inline-start" />
-                  New Category
+                  {t("tasks.category.new")}
                 </Button>
                 <ScrollArea className="mt-2 max-h-44 lg:max-h-none lg:flex-1">
                   <div className="flex flex-col gap-1 pr-2">
                     <CategoryDropTarget
                       value="uncategorized"
-                      name="Uncategorized"
+                      name={t("tasks.category.uncategorized")}
                       count={uncategorizedCount}
                       selected={selectedView === "uncategorized"}
                       disabled={movingTaskID != null}
@@ -2942,12 +3880,14 @@ function CategoryManagementSheet({
                 <FieldGroup className="p-6">
                   {selectedView !== "uncategorized" && (
                     <Field>
-                      <FieldLabel htmlFor="task-category-name">Category Name</FieldLabel>
+                      <FieldLabel htmlFor="task-category-name">
+                        {t("tasks.category.name")}
+                      </FieldLabel>
                       <Input
                         id="task-category-name"
                         value={draftName}
                         onChange={(event) => setDraftName(event.target.value)}
-                        placeholder="e.g. External Assessment"
+                        placeholder={t("tasks.category.name_placeholder")}
                         maxLength={80}
                         onKeyDown={(event) => {
                           if (event.key === "Enter") void saveCategory();
@@ -2955,8 +3895,8 @@ function CategoryManagementSheet({
                       />
                       <FieldDescription>
                         {selectedCategory
-                          ? `${selectedCategory.task_count} task(s) currently use this category. Renaming updates the task list automatically.`
-                          : "Once created, it can be used when creating tasks and filtering the task list."}
+                          ? t("tasks.category.in_use", { count: selectedCategory.task_count })
+                          : t("tasks.category.new_description")}
                       </FieldDescription>
                     </Field>
                   )}
@@ -2964,19 +3904,27 @@ function CategoryManagementSheet({
                     <Field>
                       <div className="flex flex-wrap items-end justify-between gap-2">
                         <div className="flex min-w-0 flex-col gap-1">
-                          <FieldLabel>{selectedCategory ? "Categorized Tasks" : "Uncategorized Tasks"}</FieldLabel>
+                          <FieldLabel>
+                            {selectedCategory ? t("tasks.category.category_tasks") : t("tasks.category.uncategorized_tasks")}
+                          </FieldLabel>
                           <FieldDescription>
-                            {selectedCategory
-                              ? `This category contains ${visibleTasks.length} task(s).`
-                              : `${visibleTasks.length} task(s) are currently uncategorized.`}
+                          {selectedCategory
+                            ? t("tasks.category.task_count", { count: visibleTasks.length })
+                            : t("tasks.category.uncategorized_task_count", { count: visibleTasks.length })}
                           </FieldDescription>
                         </div>
                       </div>
                       {visibleTasks.length === 0 ? (
                         <Empty className="min-h-36 border">
                           <EmptyHeader>
-                            <EmptyTitle>{selectedCategory ? "No tasks in this category" : "No uncategorized tasks"}</EmptyTitle>
-                            <EmptyDescription>Tasks will appear here once assigned.</EmptyDescription>
+                            <EmptyTitle>
+                              {selectedCategory
+                                ? t("tasks.category.no_tasks_category")
+                                : t("tasks.category.no_uncategorized_tasks")}
+                            </EmptyTitle>
+                            <EmptyDescription>
+                              {t("tasks.category.empty_description")}
+                            </EmptyDescription>
                           </EmptyHeader>
                         </Empty>
                       ) : (
@@ -2996,7 +3944,11 @@ function CategoryManagementSheet({
                 </FieldGroup>
               </ScrollArea>
             </div>
-            <DragOverlay>{activeTask ? <CategoryTaskDragPreview task={activeTask} /> : null}</DragOverlay>
+            <DragOverlay>
+              {activeTask ? (
+                <CategoryTaskDragPreview task={activeTask} />
+              ) : null}
+            </DragOverlay>
           </DndContext>
           <SheetFooter className="border-t px-6 py-4 sm:flex-row sm:items-center">
             {selectedCategory && (
@@ -3008,11 +3960,15 @@ function CategoryManagementSheet({
                 onClick={() => setDeleteOpen(true)}
               >
                 <Trash2Icon data-icon="inline-start" />
-                Delete Category
+                {t("tasks.category.delete_category")}
               </Button>
             )}
-            <Button type="button" variant="outline" onClick={() => setOpen(false)}>
-              Close
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setOpen(false)}
+            >
+              {t("tasks.category.close")}
             </Button>
             {selectedView !== "uncategorized" && (
               <Button
@@ -3020,7 +3976,11 @@ function CategoryManagementSheet({
                 disabled={!draftName.trim() || saving || deleting}
                 onClick={() => void saveCategory()}
               >
-                {saving ? <Spinner data-icon="inline-start" /> : <SaveIcon data-icon="inline-start" />}
+                {saving ? (
+                  <Spinner data-icon="inline-start" />
+                ) : (
+                  <SaveIcon data-icon="inline-start" />
+                )}
                 {saveLabel}
               </Button>
             )}
@@ -3030,13 +3990,15 @@ function CategoryManagementSheet({
       <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete category &ldquo;{selectedCategory?.name || "Unnamed Category"}&rdquo;?</AlertDialogTitle>
+            <AlertDialogTitle>
+              {t("tasks.category.delete_dialog_title", { name: selectedCategory?.name || t("tasks.category.unnamed_category") })}
+            </AlertDialogTitle>
             <AlertDialogDescription>
-              Deleting this category will move its {selectedCategory?.task_count ?? 0} task(s) to "Uncategorized". Task data will not be deleted.
+              {t("tasks.category.delete_dialog_description", { count: selectedCategory?.task_count ?? 0 })}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={deleting}>Cancel</AlertDialogCancel>
+          <AlertDialogCancel disabled={deleting}>Cancel</AlertDialogCancel>
             <AlertDialogAction
               variant="destructive"
               disabled={deleting}
@@ -3046,7 +4008,7 @@ function CategoryManagementSheet({
               }}
             >
               {deleting && <Spinner data-icon="inline-start" />}
-              {deleting ? "Deleting" : "Delete"}
+            {deleting ? "Deleting" : "Delete"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -3068,22 +4030,44 @@ function CreateTaskSheet({
 }) {
   const [open, setOpen] = React.useState(false);
   const [name, setName] = React.useState("");
-  const [categoryID, setCategoryID] = React.useState<number | undefined>(undefined);
+  const [remark, setRemark] = React.useState("");
+  const [categoryID, setCategoryID] = React.useState<number | undefined>(
+    undefined,
+  );
   const [description, setDescription] = React.useState("");
   const [goal, setGoal] = React.useState("");
-  const [selectedTemplateID, setSelectedTemplateID] = React.useState<number | null>(null);
+  const [selectedTemplateID, setSelectedTemplateID] = React.useState<
+    number | null
+  >(null);
   const [profiles, setProfiles] = React.useState<LLMProfile[]>([]);
   const [companies, setCompanies] = React.useState<Company[]>([]);
   const [sourceTaskIDs, setSourceTaskIDs] = React.useState<string[]>([]);
   const [companyIDs, setCompanyIDs] = React.useState<number[]>([]);
   const [llmProfileIDs, setLLMProfileIDs] = React.useState<string[]>([]);
   const [creating, setCreating] = React.useState(false);
-  const [timeoutMin, setTimeoutMin] = React.useState(""); // Task timeout (minutes); empty/0 = no limit
-  const [heartbeatMin, setHeartbeatMin] = React.useState("10"); // Planner heartbeat (minutes); default 10, minimum 10 (matches backend)
-  const [seedFirstIntent, setSeedFirstIntent] = React.useState(false); // Dispatch seed intent on creation so worker starts immediately without waiting for first planner round; off by default
-  const [coverageEnabled, setCoverageEnabled] = React.useState(true); // Asset coverage tracking; enabled by default. Off = skip coverage calculation/display, scope accumulation, and scope tools (company links unaffected)
-  const [interceptRules, setInterceptRules] = React.useState<AssetInterceptRuleInput[]>([]); // Task-level asset intercept rules (apply only to this task, not global)
-  // File upload (Mode 1): stage files in `drafts/<draftId>/uploads/` before task creation and append their absolute paths to the description.
+  const [timeoutMin, setTimeoutMin] = React.useState(""); // 任务级超时(分钟);空/0 = 不限时
+  const [heartbeatMin, setHeartbeatMin] = React.useState("10"); // planner 心跳(分钟);默认10,下限10(与后端一致)
+  const [seedFirstIntent, setSeedFirstIntent] = React.useState(false); // 创建时下发种子意图,worker 免等首轮 planner 直接开跑;默认关闭,走标准先规划再执行
+  const [shareGlobalAssets, setShareGlobalAssets] = React.useState(false);
+  const [coverageEnabled, setCoverageEnabled] = React.useState(true); // 资产覆盖度功能;默认开。关闭=不计算/展示覆盖度、不累积范围、隐藏范围类工具(company 关联不受影响)
+  const [workerCount, setWorkerCount] = React.useState(""); // 本任务 Worker 数;空/0=用全局默认
+  const [interceptRules, setInterceptRules] = React.useState<
+    AssetInterceptRuleInput[]
+  >([]); // 任务级资产拦截规则(仅本任务生效,不进全局表)
+  const [scheduleEnabled, setScheduleEnabled] = React.useState(false);
+  const { t } = useTranslation();
+  const [schedule, setSchedule] = React.useState<ScheduleInput>({
+    name: t("tasks.create.schedule_default_name"),
+    schedule_type: "weekly",
+    end_date: "",
+    weekdays: [6, 7],
+    start_time: "18:00",
+    end_time: "",
+    task_ids: [],
+    timezone_mode: "beijing",
+    start_immediately: false,
+  });
+  // 方式1 文件上传:建任务前把文件暂存到 drafts/<draftId>/uploads/,拿回绝对路径追加进描述。
   const [uploading, setUploading] = React.useState(false);
   const [uploadCount, setUploadCount] = React.useState(0);
   const draftIdRef = React.useRef<string>("");
@@ -3106,18 +4090,23 @@ function CreateTaskSheet({
   // absolute paths to the description; the task's agents open them by path via Read/Bash.
   async function pickFiles(files: FileList | null) {
     if (!files || files.length === 0) return;
-    // crypto.randomUUID is only available in secure contexts (HTTPS/localhost); fall back when accessed over plain HTTP IP.
+    // crypto.randomUUID 仅在安全上下文可用(https/localhost);经 IP+http 访问时降级。
     if (!draftIdRef.current) {
       draftIdRef.current =
-        globalThis.crypto?.randomUUID?.() ?? `d${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+        globalThis.crypto?.randomUUID?.() ??
+        `d${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
     }
     setUploading(true);
     try {
-      const r = await api.chatUpload("staging", draftIdRef.current, Array.from(files));
+      const r = await api.chatUpload(
+        "staging",
+        draftIdRef.current,
+        Array.from(files),
+      );
       setDescription((prev) => appendUploads(prev, r.attachments));
       setUploadCount((n) => n + r.attachments.length);
     } catch (e) {
-      toast.error("Upload failed: " + (e as Error).message);
+      toast.error(t("tasks.create.upload_failed", { message: (e as Error).message }));
     } finally {
       setUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = ""; // allow re-picking the same file
@@ -3126,19 +4115,26 @@ function CreateTaskSheet({
 
   async function createTask() {
     if (!description.trim() || !goal.trim()) {
-      toast.error("Please enter both a description and a goal");
+      toast.error(t("tasks.create.fill_description_goal"));
       return;
     }
     if (sourceTaskIDs.length > MAX_SOURCE_TASKS) {
-      toast.error(`Can link at most ${MAX_SOURCE_TASKS} source tasks`);
+      toast.error(t("tasks.create.max_source_tasks", { max: MAX_SOURCE_TASKS }));
+      return;
+    }
+    const workerCountNum = parseWorkerCountInput(workerCount);
+    if (workerCountNum == null) {
+      toast.error(t("tasks.create.worker_count_invalid", { max: MAX_TASK_WORKER_COUNT }));
       return;
     }
     setCreating(true);
     try {
       const timeoutSec = Math.max(0, Math.floor(Number(timeoutMin) || 0)) * 60;
-      const heartbeatSec = Math.max(10, Math.floor(Number(heartbeatMin) || 10)) * 60; // Minimum 10m, matching backend normalization
+      const heartbeatSec =
+        Math.max(10, Math.floor(Number(heartbeatMin) || 10)) * 60; // 下限 10min，与后端归一一致
       await api.createTask({
         name: name.trim(),
+        remark: remark.trim(),
         categoryId: categoryID,
         description: description.trim(),
         goal: goal.trim(),
@@ -3149,12 +4145,16 @@ function CreateTaskSheet({
         seedFirstIntent,
         planHeartbeatSeconds: heartbeatSec,
         coverageEnabled,
+        shareGlobalAssets,
+        workerCount: workerCountNum,
+        schedule: scheduleEnabled ? { ...schedule, task_ids: [] } : undefined,
         interceptRules: interceptRules
           .map((r) => ({ ...r, pattern: r.pattern.trim() }))
           .filter((r) => r.pattern !== ""),
       });
-      toast.success("Task created");
+      toast.success(t("tasks.create.created"));
       setName("");
+      setRemark("");
       setCategoryID(undefined);
       setDescription("");
       setGoal("");
@@ -3166,13 +4166,27 @@ function CreateTaskSheet({
       setHeartbeatMin("10");
       setSeedFirstIntent(false);
       setCoverageEnabled(true);
+      setShareGlobalAssets(false);
+      setWorkerCount("");
       setInterceptRules([]);
+      setScheduleEnabled(false);
+      setSchedule({
+        name: t("tasks.create.schedule_default_name"),
+        schedule_type: "weekly",
+        end_date: "",
+        weekdays: [6, 7],
+        start_time: "18:00",
+        end_time: "",
+        task_ids: [],
+        timezone_mode: "beijing",
+        start_immediately: false,
+      });
       setUploadCount(0);
       draftIdRef.current = "";
       setOpen(false);
       onCreated();
     } catch (e) {
-      toast.error("Creation failed: " + (e as Error).message);
+      toast.error(t("tasks.create.create_failed", { message: (e as Error).message }));
     } finally {
       setCreating(false);
     }
@@ -3182,19 +4196,21 @@ function CreateTaskSheet({
     <Sheet open={open} onOpenChange={setOpen}>
       <SheetTrigger asChild>
         <Button size="sm">
-          <PlusIcon /> New Task
+          <PlusIcon /> {t("tasks.create.new_task")}
         </Button>
       </SheetTrigger>
-      {/* 45vw right-side sheet: full-viewport scrollable height for long forms (full-width on narrow screens).
-            Flex column layout: fixed header/footer with independently scrolling middle body. */}
+      {/* 45vw 宽的右侧抽屉:整屏高度可滚动,长表单不再受弹窗高度限制。窄屏退化为全宽。
+            内容为 flex 列:头/脚固定,中间字段区 flex-1 独立滚动。 */}
       <SheetContent
         ref={sheetContentRef}
         side="right"
         className="w-full! max-w-none! gap-0 p-0 sm:w-[45vw]! sm:max-w-[45vw]!"
       >
         <SheetHeader className="border-b p-6">
-          <SheetTitle>New Task</SheetTitle>
-          <SheetDescription>Fill in the test target and goal; expand advanced settings as needed.</SheetDescription>
+          <SheetTitle>{t("tasks.create.new_task")}</SheetTitle>
+          <SheetDescription>
+            {t("tasks.create.create_description")}
+          </SheetDescription>
         </SheetHeader>
 
         <div className="flex-1 overflow-y-auto p-6">
@@ -3209,23 +4225,38 @@ function CreateTaskSheet({
               onApply={(template) => {
                 setDescription(template.description);
                 setGoal(template.goal);
+                setRemark(template.remark ?? "");
                 setCategoryID(template.category_id ?? undefined);
                 setInterceptRules(template.intercept_rules ?? []);
+                setWorkerCount(
+                  template.worker_count ? String(template.worker_count) : "",
+                );
                 setUploadCount(0);
               }}
               portalContainer={sheetContentRef}
             />
             <div className="grid gap-2">
-              <Label htmlFor="name">Name (Optional)</Label>
+              <Label htmlFor="name">{t("tasks.create.name_label")}</Label>
               <Input
                 id="name"
-                placeholder="Give the task an identifiable name, e.g. Acme Portal Pentest"
+                placeholder={t("tasks.create.name_placeholder")}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
               />
             </div>
+            <div className="grid gap-2">
+              <Label htmlFor="remark">{t("tasks.create.remark_label")}</Label>
+              <Textarea
+                id="remark"
+                className="min-h-20"
+                maxLength={MAX_TASK_REMARK_RUNES}
+                placeholder={t("tasks.create.remark_placeholder")}
+                value={remark}
+                onChange={(e) => setRemark(e.target.value)}
+              />
+            </div>
             <Field>
-              <FieldLabel htmlFor="task-category">Task Category</FieldLabel>
+              <FieldLabel htmlFor="task-category">{t("tasks.create.category_label")}</FieldLabel>
               <CategoryPicker
                 categories={categories}
                 value={categoryID}
@@ -3233,18 +4264,162 @@ function CreateTaskSheet({
                 onCategoryCreated={onCategoriesChanged}
                 portalContainer={sheetContentRef}
               />
-              <FieldDescription>Optional single category used for task filtering and archiving; does not affect Agent execution.</FieldDescription>
+              <FieldDescription>
+                {t("tasks.create.category_description")}
+              </FieldDescription>
             </Field>
+            <FieldSet>
+              <FieldLegend>{t("tasks.create.schedule_label")}</FieldLegend>
+              <label className="flex items-center gap-2 text-sm">
+                <Checkbox
+                  checked={scheduleEnabled}
+                  onCheckedChange={(v) => setScheduleEnabled(!!v)}
+                />
+                {t("tasks.create.schedule_checkbox")}
+              </label>
+              {scheduleEnabled && (
+                <FieldGroup className="rounded-lg border p-3">
+                  <Field>
+                    <FieldLabel>{t("tasks.create.plan_name")}</FieldLabel>
+                    <Input
+                      value={schedule.name}
+                      onChange={(e) =>
+                        setSchedule({ ...schedule, name: e.target.value })
+                      }
+                    />
+                  </Field>
+                  <div className="grid grid-cols-2 gap-3">
+                    <Field>
+                      <FieldLabel>{t("tasks.create.rule_label")}</FieldLabel>
+                      <Select
+                        value={schedule.schedule_type}
+                        onValueChange={(value) =>
+                          setSchedule({
+                            ...schedule,
+                            schedule_type:
+                              value as ScheduleInput["schedule_type"],
+                          })
+                        }
+                      >
+                        <SelectTrigger className="h-10 w-full bg-background">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="weekly">{t("tasks.create.weekly")}</SelectItem>
+                          <SelectItem value="once">{t("tasks.create.once")}</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </Field>
+                    <Field>
+                      <FieldLabel>{t("tasks.create.timezone_label")}</FieldLabel>
+                      <Select
+                        value={schedule.timezone_mode}
+                        onValueChange={(value) =>
+                          setSchedule({
+                            ...schedule,
+                            timezone_mode:
+                              value as ScheduleInput["timezone_mode"],
+                          })
+                        }
+                      >
+                        <SelectTrigger className="h-10 w-full bg-background">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="beijing">{t("tasks.create.beijing")}</SelectItem>
+                          <SelectItem value="system">{t("tasks.create.system_timezone")}</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </Field>
+                  </div>
+                  {schedule.schedule_type === "once" ? (
+                    <div className="grid grid-cols-2 gap-3">
+                      <Field>
+                        <FieldLabel>{t("tasks.create.start_date")}</FieldLabel>
+                        <DateSelect
+                          value={schedule.run_date ?? ""}
+                          onValueChange={(value) =>
+                            setSchedule({ ...schedule, run_date: value })
+                          }
+                          aria-label={t("tasks.create.start_date")}
+                        />
+                      </Field>
+                      <Field>
+                        <FieldLabel>{t("tasks.create.end_date")}</FieldLabel>
+                        <DateSelect
+                          value={schedule.end_date ?? ""}
+                          onValueChange={(value) =>
+                            setSchedule({ ...schedule, end_date: value })
+                          }
+                          optional
+                          placeholder={t("tasks.create.no_end_date")}
+                          aria-label={t("tasks.create.end_date")}
+                        />
+                      </Field>
+                    </div>
+                  ) : (
+                    <Field>
+                      <FieldLabel>{t("tasks.create.weekdays_label")}</FieldLabel>
+                      <Input
+                        value={(schedule.weekdays ?? []).join(",")}
+                        onChange={(e) =>
+                          setSchedule({
+                            ...schedule,
+                            weekdays: e.target.value
+                              .split(",")
+                              .map(Number)
+                              .filter((n) => n >= 1 && n <= 7),
+                          })
+                        }
+                        placeholder={t("tasks.create.weekdays_placeholder")}
+                      />
+                    </Field>
+                  )}
+                  <div className="grid grid-cols-2 gap-3">
+                    <Field>
+                      <FieldLabel>{t("tasks.create.start_time")}</FieldLabel>
+                      <TimeSelect
+                        value={schedule.start_time}
+                        onValueChange={(value) =>
+                          setSchedule({ ...schedule, start_time: value })
+                        }
+                        aria-label={t("tasks.create.start_time")}
+                      />
+                    </Field>
+                    <Field>
+                      <FieldLabel>{t("tasks.create.end_time")}</FieldLabel>
+                      <TimeSelect
+                        value={schedule.end_time ?? ""}
+                        onValueChange={(value) =>
+                          setSchedule({ ...schedule, end_time: value })
+                        }
+                        optional
+                        aria-label={t("tasks.create.end_time")}
+                      />
+                    </Field>
+                  </div>
+                  <label className="flex items-center gap-2 text-sm">
+                    <Checkbox
+                      checked={schedule.start_immediately}
+                      onCheckedChange={(v) =>
+                        setSchedule({ ...schedule, start_immediately: !!v })
+                      }
+                    />
+                    {t("tasks.create.start_immediately")}
+                  </label>
+                </FieldGroup>
+              )}
+            </FieldSet>
             <div className="grid gap-2">
-              <Label htmlFor="description">Description</Label>
+              <Label htmlFor="description">{t("tasks.create.description_label")}</Label>
               <Textarea
                 id="description"
                 className="min-h-32"
-                placeholder="Target and background context, e.g. Test example.com"
+                placeholder={t("tasks.create.description_placeholder")}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
               />
-              {/* Upload files (multi-select): staged in `drafts/`, appending absolute paths to the description above for workers to open via Read/Bash. */}
+              {/* 上传文件(可多选):暂存到 drafts/,把绝对路径追加进上方描述,worker 据此 Read/Bash 打开。 */}
               <div className="flex flex-wrap items-center gap-2">
                 <input
                   ref={fileInputRef}
@@ -3260,28 +4435,45 @@ function CreateTaskSheet({
                   onClick={() => fileInputRef.current?.click()}
                   disabled={uploading}
                 >
-                  {uploading ? <Loader2Icon className="animate-spin" /> : <PaperclipIcon />}
-                  Upload Files
+                  {uploading ? (
+                    <Loader2Icon className="animate-spin" />
+                  ) : (
+                    <PaperclipIcon />
+                  )}
+                  {t("tasks.create.upload_files")}
                 </Button>
                 <span className="text-muted-foreground text-xs">
                   {uploadCount > 0
-                    ? `Uploaded ${uploadCount} file(s); absolute paths appended to description (editable)`
-                    : "Multi-select supported; appends absolute file paths to the description for workers to open via Read/Bash"}
+                    ? t("tasks.create.uploaded_files", { count: uploadCount })
+                    : t("tasks.create.upload_hint")}
                 </span>
               </div>
             </div>
             <div className="grid gap-2">
-              <Label htmlFor="goal">Goal</Label>
+              <Label htmlFor="goal">{t("tasks.create.goal_label")}</Label>
               <Textarea
                 id="goal"
                 className="min-h-32"
-                placeholder="What to achieve, e.g. Gain admin panel access or server shell"
+                placeholder={t("tasks.create.goal_placeholder")}
                 value={goal}
                 onChange={(e) => setGoal(e.target.value)}
               />
             </div>
             <Field>
-              <FieldLabel htmlFor="source-tasks">Linked Tasks</FieldLabel>
+              <div className="flex items-center gap-2">
+                <Checkbox
+                  id="share-global-assets"
+                  checked={shareGlobalAssets}
+                  onCheckedChange={(checked) => setShareGlobalAssets(checked === true)}
+                />
+                <Label htmlFor="share-global-assets">{t("tasks.create.share_global_assets")}</Label>
+              </div>
+              <FieldDescription>
+                {t("tasks.create.share_global_assets_description")}
+              </FieldDescription>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="source-tasks">{t("tasks.create.source_tasks_label")}</FieldLabel>
               <SourceTaskPicker
                 tasks={tasks}
                 value={sourceTaskIDs}
@@ -3289,12 +4481,11 @@ function CreateTaskSheet({
                 portalContainer={sheetContentRef}
               />
               <FieldDescription>
-                Link up to {MAX_SOURCE_TASKS}{" "}
-                task(s). Inherits the selected tasks&apos; persistent blackboard, asset scope, and related traffic in live read-only mode; the new task writes to its own blackboard.
+                {t("tasks.create.source_tasks_description", { max: MAX_SOURCE_TASKS })}
               </FieldDescription>
             </Field>
             <Field>
-              <FieldLabel htmlFor="task-companies">Linked Company Asset Scope</FieldLabel>
+              <FieldLabel htmlFor="task-companies">{t("tasks.create.company_assets_label")}</FieldLabel>
               <CompanyPicker
                 companies={companies}
                 value={companyIDs}
@@ -3302,19 +4493,23 @@ function CreateTaskSheet({
                 portalContainer={sheetContentRef}
               />
               <FieldDescription>
-                When creating the task, existing assets of the selected companies are added to "Test Assets", and their domains, IPs, CIDRs, ICP filings, and keywords are provided to the Agent
-                as scope context without automatically generating intents or altering the task goal.
+                {t("tasks.create.company_assets_description")}
               </FieldDescription>
             </Field>
             <Field>
-              <FieldLabel htmlFor="task-intercept-rules">Task-Level Asset Block / Allow Rules (Optional)</FieldLabel>
-              <AssetInterceptRulesEditor value={interceptRules} onChange={setInterceptRules} />
+              <FieldLabel htmlFor="task-intercept-rules">
+                {t("tasks.create.intercept_rules_label")}
+              </FieldLabel>
+              <AssetInterceptRulesEditor
+                value={interceptRules}
+                onChange={setInterceptRules}
+              />
               <FieldDescription>
-                Applies only to this task and is not saved globally. Evaluation order: "Block" rules (including global rules) are checked first and immediately prohibit testing on match; if unmatched and this task has "Allow" rules configured, an asset must match an allow rule to proceed; if no allow rules are configured, whitelist mode is disabled.
+                {t("tasks.create.intercept_rules_description")}
               </FieldDescription>
             </Field>
             <Field>
-              <FieldLabel htmlFor="llm-profiles">LLM Profile Chain</FieldLabel>
+              <FieldLabel htmlFor="llm-profiles">{t("tasks.create.llm_profiles_label")}</FieldLabel>
               <TaskLLMProfileChain
                 profiles={profiles}
                 value={llmProfileIDs}
@@ -3322,74 +4517,97 @@ function CreateTaskSheet({
                 inputId="llm-profiles"
                 portalContainer={sheetContentRef}
               />
-              <FieldDescription>Fails over in list order; the first item is the active profile and switches to the next only on confirmed quota exhaustion.</FieldDescription>
+              <FieldDescription>
+                {t("tasks.create.llm_profiles_description")}
+              </FieldDescription>
             </Field>
 
-            {/* Advanced settings collapsed by default: timeout / heartbeat / seed intent, keeping the common path clean. */}
+            {/* 高级参数默认折叠:超时/心跳/首个意图,展开才占空间,常用路径保持清爽。 */}
             <Collapsible>
               <CollapsibleTrigger className="group flex w-full items-center gap-2 border-t pt-4 text-sm font-medium">
                 <ChevronRightIcon className="text-muted-foreground size-4 transition-transform group-data-[state=open]:rotate-90" />
-                Advanced Settings
-                <span className="text-muted-foreground ml-auto text-xs font-normal">Timeout · Heartbeat · Seed Intent</span>
+                {t("tasks.create.advanced_settings")}
+                <span className="text-muted-foreground ml-auto text-xs font-normal">
+                  {t("tasks.create.advanced_subtitle")}
+                </span>
               </CollapsibleTrigger>
               <CollapsibleContent className="grid gap-5 pt-5">
                 <div className="grid gap-2">
-                  <Label htmlFor="timeout-min">Task Timeout (minutes, optional)</Label>
+                  <Label htmlFor="timeout-min">{t("tasks.create.timeout_label")}</Label>
                   <Input
                     id="timeout-min"
                     type="number"
                     min={0}
                     className="w-40"
-                    placeholder="Leave blank = no limit"
+                    placeholder={t("tasks.create.timeout_placeholder")}
                     value={timeoutMin}
                     onChange={(e) => setTimeoutMin(e.target.value)}
                   />
                   <p className="text-muted-foreground text-xs">
-                    Triggers a graceful wind-down when reached (agents flush state + final planner evaluation), transitioning the task to the `timeout` state.
+                    {t("tasks.create.timeout_description")}
                   </p>
                 </div>
                 <div className="grid gap-2">
-                  <Label htmlFor="heartbeat-min">Planner Heartbeat (minutes)</Label>
+                  <Label htmlFor="heartbeat-min">{t("tasks.create.heartbeat_label")}</Label>
                   <Input
                     id="heartbeat-min"
                     type="number"
                     min={10}
                     className="w-40"
-                    placeholder="Default 10"
+                    placeholder={t("tasks.create.heartbeat_placeholder")}
                     value={heartbeatMin}
                     onChange={(e) => setHeartbeatMin(e.target.value)}
                   />
                   <p className="text-muted-foreground text-xs">
-                    Automatically triggers a planning round if this duration elapses since task start or the last planning round without any triggers (prevents stalls and wakes the planner to supervise active
-                    workers). Minimum 10 minutes.
+                    {t("tasks.create.heartbeat_description")}
                   </p>
                 </div>
                 <div className="grid gap-2">
-                  <label htmlFor="seed-first-intent" className="flex items-center gap-2 text-sm">
+                  <Label htmlFor="worker-count">{t("tasks.create.worker_count_label")}</Label>
+                  <Input
+                    id="worker-count"
+                    type="number"
+                    min={0}
+                    max={MAX_TASK_WORKER_COUNT}
+                    className="w-40"
+                    placeholder={t("tasks.create.worker_count_placeholder")}
+                    value={workerCount}
+                    onChange={(e) => setWorkerCount(e.target.value)}
+                  />
+                  <p className="text-muted-foreground text-xs">
+                    {t("tasks.create.worker_count_description")}
+                  </p>
+                </div>
+                <div className="grid gap-2">
+                  <label
+                    htmlFor="seed-first-intent"
+                    className="flex items-center gap-2 text-sm"
+                  >
                     <Checkbox
                       id="seed-first-intent"
                       checked={seedFirstIntent}
                       onCheckedChange={(v) => setSeedFirstIntent(!!v)}
                     />
-                    Dispatch initial seed intent directly (Description + Goal)
+                    {t("tasks.create.seed_first_intent")}
                   </label>
                   <p className="text-muted-foreground text-xs">
-                    When enabled, dispatches "Description + Goal" immediately as the first intent upon creation so a worker starts right away without waiting for initial planning, handing back to the planner afterward.
-                    Recommended for single-target scenarios like CTFs; leave off for standard plan-then-execute.
+                    {t("tasks.create.seed_first_intent_description")}
                   </p>
                 </div>
                 <div className="grid gap-2">
-                  <label htmlFor="coverage-enabled" className="flex items-center gap-2 text-sm">
+                  <label
+                    htmlFor="coverage-enabled"
+                    className="flex items-center gap-2 text-sm"
+                  >
                     <Checkbox
                       id="coverage-enabled"
                       checked={coverageEnabled}
                       onCheckedChange={(v) => setCoverageEnabled(!!v)}
                     />
-                    Asset Coverage Tracking
+                    {t("tasks.create.coverage_enabled")}
                   </label>
                   <p className="text-muted-foreground text-xs">
-                    Enabled by default: calculates and displays test coverage, shows test progress on the coverage graph, and automatically accumulates scope. When disabled, coverage is not calculated or shown,
-                    the graph displays assets without progress, and agents do not receive scope tools. Disabling does not affect "Linked Company Asset Scope".
+                    {t("tasks.create.coverage_description")}
                   </p>
                 </div>
               </CollapsibleContent>
@@ -3399,11 +4617,11 @@ function CreateTaskSheet({
 
         <SheetFooter className="flex-row justify-end gap-2 border-t p-4">
           <SheetClose asChild>
-            <Button variant="outline">Cancel</Button>
+            <Button variant="outline">{t("tasks.create.cancel")}</Button>
           </SheetClose>
           <Button onClick={createTask} disabled={creating || uploading}>
             {creating && <Spinner data-icon="inline-start" />}
-            {creating ? "Creating" : "Create"}
+            {creating ? t("tasks.create.creating") : t("tasks.create.create")}
           </Button>
         </SheetFooter>
       </SheetContent>

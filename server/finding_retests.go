@@ -76,7 +76,7 @@ func (s *Server) startFindingRetest(w http.ResponseWriter, r *http.Request) {
 	}
 	req.Notes = strings.TrimSpace(req.Notes)
 	if utf8.RuneCountInString(req.Notes) > 4000 {
-		writeErr(w, 400, "Retest notes cannot exceed 4000 characters")
+		writeErr(w, 400, "Retest notes must not exceed 4,000 characters")
 		return
 	}
 	f, err := pg.GetFinding(id)
@@ -94,7 +94,7 @@ func (s *Server) startFindingRetest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a == nil || !a.Enabled {
-		writeErr(w, 409, "Vulnerability retest agent does not exist or is disabled; please configure 'retester' in Agent Management")
+		writeErr(w, 409, "The finding retest Agent is missing or disabled. Configure retester in Agent Management.")
 		return
 	}
 	for _, key := range []string{"get_finding_retest_context", "record_finding_retest_result"} {
@@ -104,7 +104,7 @@ func (s *Server) startFindingRetest(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if t == nil || !t.Enabled || !slices.Contains(t.Agents, a.Key) {
-			writeErr(w, 409, "Please enable and bind tool for the retest agent: "+key)
+			writeErr(w, 409, "Enable and bind this tool for the retest Agent: "+key)
 			return
 		}
 	}
@@ -113,7 +113,7 @@ func (s *Server) startFindingRetest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.ctx.Err() != nil {
-		writeErr(w, 503, "Server is shutting down")
+		writeErr(w, 503, "The service is shutting down")
 		return
 	}
 	retest, conv, created, err := pg.CreateFindingRetest(r.Context(), id, req.Notes)
@@ -143,14 +143,14 @@ func (s *Server) startFindingRetest(w http.ResponseWriter, r *http.Request) {
 // arguments cannot redirect a result into a different finding or conversation.
 func (s *Server) findingRetestTools() []actool.CoreTool {
 	return []actool.CoreTool{
-		roTool("get_finding_retest_context", "Read the vulnerability evidence snapshot, retest status, additional notes, and current task constraints associated with the current retest conversation. Takes no arguments and can only read the current conversation.",
+		roTool("get_finding_retest_context", "Read the finding evidence snapshot, retest status, additional notes, and current task constraints associated with this retest session. Takes no parameters and can only read the current session.",
 			objSchema(map[string]any{}), func(ctx context.Context, _ json.RawMessage) (actool.Result, error) {
 				r, err := s.m.pg.FindingRetestForConversation(ctx, intercept.ConvIDFromContext(ctx))
 				if err != nil {
 					return actool.Errorf(err.Error()), nil
 				}
 				if r == nil {
-					return actool.Errorf("Current conversation is not linked to a retest record; please start the retest from the finding details"), nil
+					return actool.Errorf("No retest record is associated with this session. Start a retest from the finding details page."), nil
 				}
 				var constraints []db.Constraint
 				f, err := s.m.pg.GetFinding(r.FindingID)
@@ -167,11 +167,11 @@ func (s *Server) findingRetestTools() []actool.CoreTool {
 				}
 				return jsonResult(map[string]any{"retest": r, "current_constraints": constraints})
 			}),
-		wrTool("record_finding_retest_result", "Save the single conclusion for the current retest conversation; the original vulnerability evidence and report remain unchanged. When the conversation finishes successfully with verdict='fixed', the system automatically updates the finding status to fixed; other verdicts preserve the original status. You must provide evidence from the actual checks performed in this run, and state the blocking reason if inconclusive.",
+		wrTool("record_finding_retest_result", "Save the sole conclusion for the current retest session; the original finding evidence and report remain unchanged. If the session completes successfully with a fixed conclusion, the system automatically marks the finding as fixed; all other conclusions leave its status unchanged. Include evidence from the checks actually performed. If the result cannot be confirmed, explain what blocked verification.",
 			objSchema(map[string]any{
 				"verdict":  map[string]any{"type": "string", "enum": []string{"reproduced", "fixed", "inconclusive"}},
-				"summary":  strParam("Summary of this retest conclusion"),
-				"evidence": strParam("Markdown: actual steps, observations, comparisons, and basis for the conclusion in this run; if inconclusive, list what was checked and the blocking reason"),
+				"summary":  strParam("Summary of the retest conclusion"),
+				"evidence": strParam("Markdown describing the steps actually performed, observations, comparisons, and basis for the conclusion. If the result cannot be confirmed, list what was checked and what blocked verification."),
 			}, "verdict", "summary", "evidence"), func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 				var a struct {
 					Verdict  string `json:"verdict"`
@@ -219,7 +219,7 @@ func (s *Server) seedFindingRetester() error {
 	}
 	var id int64
 	err = tx.QueryRow(`INSERT INTO agents(key,name,description,role,builtin,enabled)
-	VALUES ($1,'Vulnerability Retest','Manually launched from finding details to read original evidence and save an independent retest conclusion.','assistant',false,true)
+	VALUES ($1,'Finding Retest','Manually started from finding details; reads the original evidence and saves an independent retest conclusion.','assistant',false,true)
 	ON CONFLICT (key) DO NOTHING RETURNING id`, db.FindingRetestAgentKey).Scan(&id)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
@@ -227,7 +227,7 @@ func (s *Server) seedFindingRetester() error {
 	if id > 0 {
 		var pid int64
 		if err = tx.QueryRow(`INSERT INTO agent_prompts(agent_id,version,template_text,note,updated_by)
-		VALUES ($1,1,$2,'Built-in default','system') RETURNING id`, id, agent.RetesterDefaultPrompt).Scan(&pid); err != nil {
+		VALUES ($1,1,$2,'built-in default','system') RETURNING id`, id, agent.RetesterDefaultPrompt).Scan(&pid); err != nil {
 			return err
 		}
 		if _, err = tx.Exec(`UPDATE agents SET current_prompt_id=$1 WHERE id=$2`, pid, id); err != nil {
@@ -246,3 +246,4 @@ func (s *Server) finishRetest(id int64, status, reason string) {
 		log.Printf("[retest %d] finish: %v", id, err)
 	}
 }
+

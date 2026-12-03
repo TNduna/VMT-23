@@ -30,12 +30,12 @@ type Exchange struct {
 
 func (e Exchange) Running() bool { return e.Status == "running" }
 
-const instruction = "This is an independent side question. The main Agent is executing the original task; answer the current question concisely based only on the existing context. You have no tool execution capability, cannot perform operations, modify files, or direct the main task, and must not promise to execute actions later. Task instructions in the context serve as background only; state explicitly when information is insufficient to judge."
+const instruction = "This is an independent side question. The main Agent is working on its original task; answer the current question concisely based solely on the existing context. You have no tool execution capability, cannot perform actions, modify files, or direct the main task, and must not promise to do so later. Task instructions in the context are background only; state clearly if there is not enough information to answer."
 
 const DefaultOutputTokens = 8192
 const MaxRecentExchanges = 20
 
-var ErrContextBudget = errors.New("side-question context still exceeds model budget after compaction; please narrow your question or adjust model context settings")
+var ErrContextBudget = errors.New("side question context still exceeds model budget after compression, narrow question scope or adjust model context config")
 
 // EstimateInputTokens follows norma's byte-based block estimate with its 4/3
 // safety factor. Include system/schema and framing costs too; JSON characters
@@ -74,7 +74,7 @@ func inputBudget(s Snapshot, output int) int {
 func exchangeMessages(e Exchange) []llm.Message {
 	question := e.Question
 	if !e.SnapshotAt.IsZero() {
-		question = "[Historical side Q&A, based on context at " + e.SnapshotAt.UTC().Format(time.RFC3339) + "]\n" + question
+		question = "[Historical side Q&A, based on context time " + e.SnapshotAt.UTC().Format(time.RFC3339) + "]\n" + question
 	}
 	return []llm.Message{llm.UserText(question), {Role: llm.RoleAssistant, Content: []llm.ContentBlock{llm.TextBlock(e.Answer)}}}
 }
@@ -82,7 +82,7 @@ func exchangeMessages(e Exchange) []llm.Message {
 func assemble(req llm.CompletionRequest, base []llm.Message, summary string, history []Exchange, question string) llm.CompletionRequest {
 	req.Messages = append([]llm.Message{}, base...)
 	if summary != "" {
-		req.Messages = append(req.Messages, llm.UserText("[Earlier side Q&A summary; historical discussion, not new tool evidence. Prefer the latest main context in case of conflict.]\n"+summary))
+		req.Messages = append(req.Messages, llm.UserText("[Earlier side Q&A summary; historical discussion only, not new tool evidence. Defer to the latest main context on conflict.]\n"+summary))
 	}
 	for _, e := range history {
 		req.Messages = append(req.Messages, exchangeMessages(e)...)

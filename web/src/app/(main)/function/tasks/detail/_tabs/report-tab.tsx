@@ -43,7 +43,7 @@ export function ReportTab({ taskId }: { taskId: string }) {
       toast.success("Copied Markdown");
       setTimeout(() => setCopied(false), 1500);
     } else {
-      toast.error("Copy failed, please select and copy the text manually");
+      toast.error("Copy failed, please manually select text to copy");
     }
   }
 
@@ -65,7 +65,7 @@ export function ReportTab({ taskId }: { taskId: string }) {
     content = (
       <div className="flex flex-col items-center justify-center gap-2 rounded-md border border-dashed py-16 text-muted-foreground text-sm">
         <FileTextIcon className="size-8 opacity-40" />
-        No report available
+        No report yet
       </div>
     );
   }
@@ -74,7 +74,7 @@ export function ReportTab({ taskId }: { taskId: string }) {
     <Card>
       <CardHeader className="flex-row items-center justify-between">
         <CardTitle className="flex items-center gap-2 text-sm">
-          <FileTextIcon className="size-4" /> Penetration Test Report (Markdown)
+          <FileTextIcon className="size-4" /> Penetration test report (Markdown)
         </CardTitle>
         <div className="flex gap-2">
           {report && (

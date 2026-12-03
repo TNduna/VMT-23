@@ -8,56 +8,69 @@ import (
 	"strings"
 )
 
-// Channel is an adapter for a notification channel. Implementations must be **stateless**: the same instance is reused
-// concurrently across multiple channel configurations, and credentials are always passed via the cfg parameter.
+// Channel is a notification channel adapter. Implementations must be
+// **stateless**: the same instance is reused concurrently by multiple channel
+// configurations, so all credentials must come from the cfg parameter.
 type Channel interface {
-	// Kind returns the channel type identifier, which must match its key in the registry.
+	// Kind returns the channel type identifier and must match the registry key.
 	Kind() string
-	// Validate is called when saving configuration to check required fields and formats. Returned errors are displayed
-	// directly to the operator, so messages should state "which field is missing" rather than a vague "invalid config".
+	// Validate is called when saving config to check required fields and format.
+	// Returned errors are shown directly to the operator, so messages must explain
+	// which field is missing rather than saying "invalid config" generically.
 	Validate(cfg map[string]any) error
-	// Send delivers a single message and returns the **number of items actually delivered** along with any error.
+	// Send delivers one message and returns the **number of items actually
+	// delivered** and an error.
 	//
-	// Why return the item count: every platform has a message length limit, so a digest message that cannot fit the whole batch gets truncated.
-	// If the caller unconditionally marked the entire batch as delivered, the truncated items would vanish—invisible in the message
-	// yet marked as succeeded in delivery history, leaving no way to discover that findings were never sent. Returning kept allows
-	// the caller to mark only the first kept items and leave the rest for the next batch.
+	// Why return the count: platforms have message length limits, and a digest may
+	// be truncated when it cannot fit the whole batch. If the caller marked the
+	// whole batch as delivered unconditionally, truncated items would disappear --
+	// missing from the message and shown as successful in delivery history. By
+	// returning kept, the caller marks only the first kept items and leaves the
+	// rest for the next batch.
 	//
-	// Returning an error indicates delivery failure, where *PermanentError means it should not be retried.
-	// On failure, kept is meaningless and callers should ignore it.
+	// A returned error means delivery failed; *PermanentError indicates it should
+	// not be retried. When delivery fails, kept is meaningless and callers should
+	// ignore it.
 	Send(ctx context.Context, cfg map[string]any, m Message) (int, error)
-	// DefaultRatePerMin returns the platform's officially recommended per-minute delivery limit, used as the default rate limit
-	// when creating a new channel instance. Returning 0 means no known limit.
+	// DefaultRatePerMin returns the provider-recommended per-minute delivery
+	// limit, used as the default rate for new channel instances. Returning 0 means
+	// no known limit.
 	DefaultRatePerMin() int
-	// SecretKeys returns the configuration keys that hold credentials for this channel. Their values are masked when echoed by the API,
-	// and receiving a masked value on update preserves the original value in the database. Only the implementation itself knows which fields
-	// count as credentials (for WeCom the entire Webhook URL is a credential, whereas for DingTalk only its secret is),
-	// so this knowledge must be provided by the channel rather than guessed by upper layers.
+	// SecretKeys returns config key names that are credentials for this channel.
+	// API responses mask these values; updates that receive masked values keep the
+	// original stored value. Only the implementation knows which fields are
+	// credentials (for WeCom the entire Webhook URL is a credential, while for
+	// DingTalk only the secret is), so this knowledge must come from the channel,
+	// not be guessed by upper layers.
 	SecretKeys() []string
-	// DestinationKeys returns the configuration keys that determine "where messages are sent" for this channel.
+	// DestinationKeys returns config key names that determine where messages are
+	// sent.
 	//
-	// Like SecretKeys, this is security-critical: destination addresses and credentials are two separate sets of fields;
-	// if "changing only the address while keeping the original credentials" were allowed, anyone who can edit channel configurations
-	// could exfiltrate real credentials from the database to a server they control, rendering configuration masking useless.
-	// See PrepareConfigUpdate for details.
+	// Like SecretKeys, this is security-sensitive: destination and credentials are
+	// separate fields. If changing only the destination while keeping masked
+	// credentials were allowed, anyone able to edit channel config could send the
+	// stored real credentials to a server they control, defeating masking. See
+	// PrepareConfigUpdate.
 	DestinationKeys() []string
 }
 
-// registry is the channel registry. Intentionally defined as an explicit map literal rather than self-registering via init():
-// this makes all available channels visible in one place and exposes omissions at compile time rather than relying on runtime side effects.
+// registry is the channel registry. An explicit literal is used instead of
+// init() self-registration so all available channels are visible in one place
+// and omissions in new channels surface at compile time rather than via runtime
+// side effects.
 var registry = map[string]Channel{
 	KindDingTalk: dingTalkChannel{},
-	KindFeishu:   feishuChannel{},
 	KindWeCom:    weComChannel{},
-	KindWebhook:  webhookChannel{},
+	KindFeishu:   feishuChannel{},
 	KindTelegram: telegramChannel{},
+	KindWebhook:  webhookChannel{},
 	KindEmail:    emailChannel{},
 }
 
-// Get retrieves a channel implementation by kind.
+// Get returns the channel implementation for the given kind.
 func Get(kind string) (Channel, bool) {
-	c, ok := registry[kind]
-	return c, ok
+	ch, ok := registry[kind]
+	return ch, ok
 }
 
 // ValidKind reports whether kind is a supported channel type.
@@ -66,7 +79,7 @@ func ValidKind(kind string) bool {
 	return ok
 }
 
-// Kinds returns all supported channel types in lexicographical order (for stable UI dropdown display).
+// Kinds returns all supported channel types in lexicographic order for stable UI display.
 func Kinds() []string {
 	out := make([]string, 0, len(registry))
 	for k := range registry {
@@ -76,16 +89,18 @@ func Kinds() []string {
 	return out
 }
 
-// PermanentError marks a delivery failure that should not be retried: invalid credentials, rejected destination, malformed payload, etc.
-// Retrying only makes sense for transient faults (network jitter, rate limiting, upstream 5xx); repeatedly backing off and retrying permanent failures
-// will never succeed and only buries the real error in retry logs.
+// PermanentError marks a delivery failure that should not be retried: bad
+// credentials, target rejection, invalid request body, etc. Retries are only
+// meaningful for transient failures (network blips, rate limiting, upstream
+// 5xx); retrying permanent failures will not succeed and can bury the real
+// error in retry logs.
 type PermanentError struct{ Err error }
 
 func (e *PermanentError) Error() string { return e.Err.Error() }
 func (e *PermanentError) Unwrap() error { return e.Err }
 
 // Permanent marks err as a permanent failure. Returns nil when err is nil,
-// making it convenient to write `return Permanent(someCheck())`.
+// allowing `return Permanent(someCheck())`.
 func Permanent(err error) error {
 	if err == nil {
 		return nil
@@ -93,22 +108,23 @@ func Permanent(err error) error {
 	return &PermanentError{Err: err}
 }
 
-// IsPermanent reports whether err's chain contains a permanent failure marker.
+// IsPermanent reports whether err or any wrapped error is marked permanent.
 func IsPermanent(err error) bool {
-	var pe *PermanentError
-	return errors.As(err, &pe)
+	var p *PermanentError
+	return errors.As(err, &p)
 }
 
-// ---- Configuration reader helpers ----
+// ---- config read helpers ----
 //
-// Channel configurations come from the database's JSONB column and unmarshal via encoding/json into map[string]any,
-// where numbers are always float64 and arrays are []any. The helpers below unify this conversion and tolerate
-// type discrepancies caused by user input in the UI (such as entering a port number as a string).
+// Channel config comes from a database JSONB column; after encoding/json
+// unmarshaling it is map[string]any, with numbers as float64 and arrays as
+// []any. These helpers normalize that layer and tolerate type drift from UI
+// input (for example, a port entered as a string).
 
-// cfgString reads a string config item and always trims leading/trailing whitespace—copy-pasting from web forms easily introduces spaces.
+// cfgString reads a string config value and trims surrounding whitespace.
 func cfgString(cfg map[string]any, key string) string {
 	v, ok := cfg[key]
-	if !ok {
+	if !ok || v == nil {
 		return ""
 	}
 	s, ok := v.(string)
@@ -118,77 +134,95 @@ func cfgString(cfg map[string]any, key string) string {
 	return strings.TrimSpace(s)
 }
 
-// cfgInt reads an integer config item, accepting both float64 (JSON default) and string sources.
+// cfgInt reads an integer config value, accepting float64 (JSON default) and strings.
 func cfgInt(cfg map[string]any, key string) int {
-	switch v := cfg[key].(type) {
-	case float64:
-		return int(v)
-	case int:
-		return v
-	case string:
-		n, err := strconv.Atoi(strings.TrimSpace(v))
-		if err != nil {
-			return 0
-		}
-		return n
-	default:
+	v, ok := cfg[key]
+	if !ok || v == nil {
 		return 0
 	}
+	switch n := v.(type) {
+	case float64:
+		return int(n)
+	case int:
+		return n
+	case string:
+		i, _ := strconv.Atoi(strings.TrimSpace(n))
+		return i
+	}
+	return 0
 }
 
-// cfgBool reads a boolean config item, also accepting string values "true"/"1"/"yes".
+// cfgBool reads a boolean config value, also accepting string "true"/"1".
 func cfgBool(cfg map[string]any, key string) bool {
-	switch v := cfg[key].(type) {
-	case bool:
-		return v
-	case string:
-		s := strings.ToLower(strings.TrimSpace(v))
-		return s == "true" || s == "1" || s == "yes"
-	default:
+	v, ok := cfg[key]
+	if !ok || v == nil {
 		return false
 	}
+	switch b := v.(type) {
+	case bool:
+		return b
+	case string:
+		b = strings.TrimSpace(strings.ToLower(b))
+		return b == "true" || b == "1"
+	}
+	return false
 }
 
-// cfgStrings reads a string slice config item, automatically trimming whitespace and discarding empty strings.
+// cfgStrings reads a string-array config value, trimming whitespace and
+// dropping empty strings. A single string is also accepted for convenience.
 func cfgStrings(cfg map[string]any, key string) []string {
-	raw, ok := cfg[key].([]any)
-	if !ok {
-		// Also accept a single string for convenience when submitting a form with a single value.
-		if s := cfgString(cfg, key); s != "" {
-			return []string{s}
-		}
+	v, ok := cfg[key]
+	if !ok || v == nil {
 		return nil
 	}
-	out := make([]string, 0, len(raw))
-	for _, v := range raw {
-		s, ok := v.(string)
+	// Also accept a single string for convenience.
+	if s, ok := v.(string); ok {
+		s = strings.TrimSpace(s)
+		if s == "" {
+			return nil
+		}
+		return []string{s}
+	}
+	arr, ok := v.([]any)
+	if !ok {
+		return nil
+	}
+	out := make([]string, 0, len(arr))
+	for _, item := range arr {
+		s, ok := item.(string)
 		if !ok {
 			continue
 		}
-		if s = strings.TrimSpace(s); s != "" {
+		s = strings.TrimSpace(s)
+		if s != "" {
 			out = append(out, s)
 		}
 	}
 	return out
 }
 
-// cfgMap reads a string map config item (such as custom HTTP headers), trimming whitespace from keys and values and discarding empty keys.
+// cfgMap reads a string map config value (for example custom HTTP headers),
+// trimming keys/values and dropping empty keys.
 func cfgMap(cfg map[string]any, key string) map[string]string {
-	raw, ok := cfg[key].(map[string]any)
+	v, ok := cfg[key]
+	if !ok || v == nil {
+		return nil
+	}
+	m, ok := v.(map[string]any)
 	if !ok {
 		return nil
 	}
-	out := make(map[string]string, len(raw))
-	for k, v := range raw {
+	out := make(map[string]string, len(m))
+	for k, raw := range m {
 		k = strings.TrimSpace(k)
 		if k == "" {
 			continue
 		}
-		s, ok := v.(string)
+		val, ok := raw.(string)
 		if !ok {
 			continue
 		}
-		out[k] = s
+		out[k] = strings.TrimSpace(val)
 	}
 	return out
 }

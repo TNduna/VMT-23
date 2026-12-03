@@ -14,39 +14,41 @@ import (
 	"unicode/utf8"
 )
 
-// singleMsg constructs a single-item message containing quotes and a newline. Intentionally uses `"` and `\n` in the title/summary:
-// these are the exact inputs most likely to produce invalid JSON under naive template interpolation.
+// singleMsg constructs a single finding message with quotes and newlines.
+// Intentionally includes `"` and `\n` in title/summary: this is exactly the
+// input most likely to produce invalid JSON from naive template interpolation.
 func singleMsg() Message {
 	return Message{
 		Items: []Item{{
 			FindingID: 42,
-			Name:      `Login "SQL Injection" risk`,
-			VulnClass: "SQL Injection",
+			Name:      `Login "SQL injection" risk`,
+			VulnClass: "SQL injection",
 			Severity:  "high",
-			Summary:   "parameter id\nunfiltered leads to injection",
+			Summary:   "parameter id\nis not filtered, leading to injection",
 			Assets:    []string{"a.example.com", "b.example.com"},
-			DetailURL: "https://vmt-23.local/function/findings/detail?id=42",
+			DetailURL: "https://VMT-23.local/function/findings/detail?id=42",
 		}},
 	}
 }
 
-// batchMsg constructs a digest batch message with n items.
+// batchMsg constructs a batch digest message.
 func batchMsg(n int) Message {
-	m := Message{Batch: true, WindowMinutes: 30, HomeURL: "https://vmt-23.local/function/findings"}
+	m := Message{Batch: true, WindowMinutes: 30, HomeURL: "https://VMT-23.local/function/findings"}
 	for i := 0; i < n; i++ {
 		m.Items = append(m.Items, Item{
 			FindingID: int64(i + 1),
-			Name:      "Vulnerability " + itoa(i+1),
+			Name:      "Finding " + itoa(i+1),
 			VulnClass: "XSS",
 			Severity:  "medium",
-			Summary:   "Reflected cross-site scripting vulnerability in query parameter",
+			Summary:   "reflected cross-site scripting",
 			Assets:    []string{"target.example.com"},
 		})
 	}
 	return m
 }
 
-// capturePost starts a mock receiver server and passes the received JSON body and request to the assertion callback.
+// capturePost spins up a fake receiver that hands the received request body and
+// headers back to an assertion function.
 func capturePost(t *testing.T, respBody string, assert func(t *testing.T, body map[string]any, r *http.Request)) *httptest.Server {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -73,8 +75,8 @@ func TestDingTalkSendsActionCardWhenLinkPresent(t *testing.T) {
 			t.Fatalf("expected actionCard when detail link is present, got %v", body["msgtype"])
 		}
 		card, _ := body["actionCard"].(map[string]any)
-		if card["singleURL"] != "https://vmt-23.local/function/findings/detail?id=42" {
-			t.Errorf("detail link lost: %v", card["singleURL"])
+		if card["singleURL"] != "https://VMT-23.local/function/findings/detail?id=42" {
+			t.Errorf("detail link missing: %v", card["singleURL"])
 		}
 	})
 	if _, err := (dingTalkChannel{}).Send(context.Background(), map[string]any{"webhook": srv.URL}, singleMsg()); err != nil {
@@ -85,11 +87,11 @@ func TestDingTalkSendsActionCardWhenLinkPresent(t *testing.T) {
 func TestDingTalkFallsBackToMarkdownForBatch(t *testing.T) {
 	srv := capturePost(t, `{"errcode":0,"errmsg":"ok"}`, func(t *testing.T, body map[string]any, _ *http.Request) {
 		if body["msgtype"] != "markdown" {
-			t.Fatalf("digest message should send markdown, got %v", body["msgtype"])
+			t.Fatalf("expected markdown for batch message, got %v", body["msgtype"])
 		}
 		md, _ := body["markdown"].(map[string]any)
 		if !strings.Contains(md["text"].(string), "last 30 minutes") {
-			t.Errorf("digest body missing time window: %v", md["text"])
+			t.Errorf("batch body missing time window: %v", md["text"])
 		}
 	})
 	if _, err := (dingTalkChannel{}).Send(context.Background(), map[string]any{"webhook": srv.URL}, batchMsg(3)); err != nil {
@@ -97,19 +99,20 @@ func TestDingTalkFallsBackToMarkdownForBatch(t *testing.T) {
 	}
 }
 
-// TestDingTalkBusinessErrorIsPermanent locks in the handling of "HTTP 200 with non-zero errcode".
-// Failing to check errcode would record failed deliveries as successful—a common pitfall across IM platforms.
+// TestDingTalkBusinessErrorIsPermanent pins down the "HTTP 200 but errcode != 0" judgment.
+// Skipping the errcode check would record a delivery failure as a success -- a trap shared
+// by every domestic IM platform.
 func TestDingTalkBusinessErrorIsPermanent(t *testing.T) {
 	srv := capturePost(t, `{"errcode":310000,"errmsg":"keywords not in content"}`, nil)
 	_, err := (dingTalkChannel{}).Send(context.Background(), map[string]any{"webhook": srv.URL}, singleMsg())
 	if err == nil {
-		t.Fatal("non-zero errcode should return an error")
+		t.Fatal("a non-zero errcode should produce an error")
 	}
 	if !IsPermanent(err) {
-		t.Fatalf("keyword mismatch is a configuration error and should be marked permanent, got %v", err)
+		t.Fatalf("a keyword mismatch is a config error and should be marked permanent, got %v", err)
 	}
 	if !strings.Contains(err.Error(), "310000") {
-		t.Errorf("error message should include platform error code, got %v", err)
+		t.Errorf("the error should carry the platform error code, got %v", err)
 	}
 }
 
@@ -120,16 +123,16 @@ func TestWeComTruncatesCJKWithinByteLimit(t *testing.T) {
 		content, _ := md["content"].(string)
 		contentLen = len(content)
 		if !utf8.ValidString(content) {
-			t.Fatal("truncated content is not valid UTF-8—WeCom will reject the entire message")
+			t.Fatal("content is not valid UTF-8 after truncation -- WeCom rejects the whole message")
 		}
 	})
-	// Build a large batch that is guaranteed to exceed 4096 bytes.
+	// Build a long enough Chinese summary to guarantee it exceeds 4096 bytes.
 	m := batchMsg(200)
 	if _, err := (weComChannel{}).Send(context.Background(), map[string]any{"webhook": srv.URL}, m); err != nil {
 		t.Fatalf("delivery failed: %v", err)
 	}
 	if contentLen > weComMarkdownLimit {
-		t.Fatalf("body length %d bytes exceeds WeCom limit %d", contentLen, weComMarkdownLimit)
+		t.Fatalf("body is %d bytes, exceeding the WeCom limit of %d", contentLen, weComMarkdownLimit)
 	}
 	if contentLen == 0 {
 		t.Fatal("body is empty")
@@ -146,7 +149,7 @@ func TestWeComRateLimitIsRetryableButKeyErrorIsPermanent(t *testing.T) {
 	badKey := capturePost(t, `{"errcode":93000,"errmsg":"invalid webhook url"}`, nil)
 	_, err = (weComChannel{}).Send(context.Background(), map[string]any{"webhook": badKey.URL}, singleMsg())
 	if err == nil || !IsPermanent(err) {
-		t.Fatalf("93000 is an invalid key that will not self-heal on retry and should be permanent, got %v", err)
+		t.Fatalf("93000 means an invalid key -- retrying cannot self-heal, so it should be permanent, got %v", err)
 	}
 }
 
@@ -154,18 +157,19 @@ func TestFeishuCardStructureAndSign(t *testing.T) {
 	const secret = "SECtest123"
 	srv := capturePost(t, `{"code":0,"msg":"success"}`, func(t *testing.T, body map[string]any, _ *http.Request) {
 		if body["msg_type"] != "interactive" {
-			t.Fatalf("expected interactive card, got %v", body["msg_type"])
+			t.Fatalf("should send an interactive card, got %v", body["msg_type"])
 		}
 		card, _ := body["card"].(map[string]any)
 		header, _ := card["header"].(map[string]any)
 		if header["template"] != "orange" {
-			t.Errorf("high severity should use orange template, got %v", header["template"])
+			t.Errorf("severity high should use the orange theme, got %v", header["template"])
 		}
-		// When secret is configured, signing parameters must be included or Feishu rejects with 19021.
+		// When a secret is configured, signing parameters must be included, or Feishu
+		// rejects with 19021.
 		if body["sign"] == nil || body["timestamp"] == nil {
 			t.Fatalf("missing signing parameters: %v", body)
 		}
-		// Card elements should include a button whose url points to the finding detail page.
+		// The card elements should contain a button whose url points at the finding detail page.
 		elements, _ := card["elements"].([]any)
 		foundButton := false
 		for _, e := range elements {
@@ -176,13 +180,13 @@ func TestFeishuCardStructureAndSign(t *testing.T) {
 			actions, _ := em["actions"].([]any)
 			for _, a := range actions {
 				am, _ := a.(map[string]any)
-				if am["url"] == "https://vmt-23.local/function/findings/detail?id=42" {
+				if am["url"] == "https://VMT-23.local/function/findings/detail?id=42" {
 					foundButton = true
 				}
 			}
 		}
 		if !foundButton {
-			t.Fatal("card does not contain a button pointing to the detail page")
+			t.Fatal("card has no button pointing at the detail page")
 		}
 	})
 	cfg := map[string]any{"webhook": srv.URL, "secret": secret}
@@ -194,7 +198,7 @@ func TestFeishuCardStructureAndSign(t *testing.T) {
 func TestFeishuWithoutSecretOmitsSign(t *testing.T) {
 	srv := capturePost(t, `{"code":0,"msg":"success"}`, func(t *testing.T, body map[string]any, _ *http.Request) {
 		if body["sign"] != nil || body["timestamp"] != nil {
-			t.Fatalf("signing parameters should be omitted when secret is not configured: %v", body)
+			t.Fatalf("signing parameters should be omitted when no secret is configured: %v", body)
 		}
 	})
 	if _, err := (feishuChannel{}).Send(context.Background(), map[string]any{"webhook": srv.URL}, singleMsg()); err != nil {
@@ -207,12 +211,12 @@ func TestTelegramEscapesHTMLInUntrustedContent(t *testing.T) {
 	srv := capturePost(t, `{"ok":true}`, func(t *testing.T, body map[string]any, _ *http.Request) {
 		text, _ = body["text"].(string)
 		if body["parse_mode"] != "HTML" {
-			t.Fatalf("expected HTML parse_mode, got %v", body["parse_mode"])
+			t.Fatalf("should use HTML parse mode, got %v", body["parse_mode"])
 		}
 	})
 	m := Message{Items: []Item{{
 		Severity: "high",
-		// Title and summary come from the target under test / model output and are untrusted content.
+		// Title and summary come from the target/model output and are untrusted.
 		Name:    `<script>alert(1)</script>`,
 		Summary: "a & b < c",
 	}}}
@@ -221,7 +225,7 @@ func TestTelegramEscapesHTMLInUntrustedContent(t *testing.T) {
 		t.Fatalf("delivery failed: %v", err)
 	}
 	if strings.Contains(text, "<script>") {
-		t.Fatalf("unescaped HTML allows injection: %q", text)
+		t.Fatalf("HTML was not escaped, injection present: %q", text)
 	}
 	if !strings.Contains(text, "&lt;script&gt;") {
 		t.Fatalf("expected escaped entities, got %q", text)
@@ -243,26 +247,27 @@ func TestTelegramErrorClassification(t *testing.T) {
 	_, err = (telegramChannel{}).Send(context.Background(),
 		map[string]any{"bot_token": "tok", "chat_id": "1", "base_url": forbidden.URL}, singleMsg())
 	if err == nil || !IsPermanent(err) {
-		t.Fatalf("403 is a configuration issue and should be permanent, got %v", err)
+		t.Fatalf("403 is a config problem and should be permanent, got %v", err)
 	}
 }
 
 func TestWebhookDefaultTemplateProducesValidJSON(t *testing.T) {
-	// This test verifies the reason the default template exists: when a title contains quotes and newlines,
-	// any naive `"title": "{{.Title}}"` interpolation produces invalid JSON, whereas `{{json .}}` stays valid.
+	// This is what the default template exists for: with quotes and newlines in the title,
+	// any naive `"title": "{{.Title}}"` produces invalid JSON. {{json .}} does not.
 	srv := capturePost(t, `{"ok":true}`, func(t *testing.T, body map[string]any, _ *http.Request) {
-		if body["title"] != `[🟠 High] Login "SQL Injection" risk` {
-			t.Errorf("title not restored properly: %v", body["title"])
+		if body["title"] != `[🟠 High] Login "SQL injection" risk` {
+			t.Errorf("title was not restored correctly: %v", body["title"])
 		}
 		items, _ := body["items"].([]any)
 		if len(items) != 1 {
 			t.Fatalf("expected 1 item, got %d", len(items))
 		}
 		it, _ := items[0].(map[string]any)
-		if it["summary"] != "parameter id\nunfiltered leads to injection" {
-			t.Errorf("summary not restored properly: %v", it["summary"])
+		if it["summary"] != "parameter id\nis not filtered, leading to injection" {
+			t.Errorf("summary was not restored correctly: %v", it["summary"])
 		}
-		// Numeric fields must be JSON numbers rather than strings.
+		// Numeric values must be JSON numbers, not strings (a json:"...,string" tag would
+		// trip this check).
 		if _, ok := it["finding_id"].(float64); !ok {
 			t.Errorf("finding_id should be a number, got %T", it["finding_id"])
 		}
@@ -275,13 +280,13 @@ func TestWebhookDefaultTemplateProducesValidJSON(t *testing.T) {
 func TestWebhookCustomTemplateAndHeaders(t *testing.T) {
 	srv := capturePost(t, `{"ok":true}`, func(t *testing.T, body map[string]any, r *http.Request) {
 		if r.Header.Get("X-Token") != "s3cret" {
-			t.Errorf("custom header lost: %v", r.Header)
+			t.Errorf("custom header missing: %v", r.Header)
 		}
 		if body["msg"] != "3 items" {
-			t.Errorf("custom template rendered unexpectedly: %v", body["msg"])
+			t.Errorf("custom template rendered incorrectly: %v", body["msg"])
 		}
-		if body["first"] != "Vulnerability 1" {
-			t.Errorf("index extraction failed: %v", body["first"])
+		if body["first"] != "Finding 1" {
+			t.Errorf("range extraction incorrect: %v", body["first"])
 		}
 	})
 	cfg := map[string]any{
@@ -298,7 +303,7 @@ func TestWebhookRejectsNonJSONRenderResult(t *testing.T) {
 	cfg := map[string]any{"url": "https://example.com/hook", "body_template": `not json at all`}
 	_, err := (webhookChannel{}).Send(context.Background(), cfg, singleMsg())
 	if err == nil || !IsPermanent(err) {
-		t.Fatalf("non-JSON render result should be a permanent failure (bad template, retry is pointless), got %v", err)
+		t.Fatalf("a non-JSON render result should be a permanent failure (a miswritten template cannot self-heal on retry), got %v", err)
 	}
 }
 
@@ -311,67 +316,70 @@ func TestWebhookValidateCatchesBadConfigEarly(t *testing.T) {
 	}
 	for i, cfg := range bad {
 		if err := (webhookChannel{}).Validate(cfg); err == nil {
-			t.Errorf("config #%d should be rejected: %v", i, cfg)
+			t.Errorf("config group %d should have been rejected: %v", i, cfg)
 		}
 	}
 }
 
 func TestEmailMessageIsWellFormed(t *testing.T) {
-	msg, err := buildEmailMessage("vmt-23@example.com", []string{"a@example.com", "b@example.com"}, singleMsg())
+	msg, err := buildEmailMessage("VMT-23@example.com", []string{"a@example.com", "b@example.com"}, singleMsg())
 	if err != nil {
-		t.Fatalf("failed to build email message: %v", err)
+		t.Fatalf("could not assemble the email: %v", err)
 	}
-	if !strings.HasPrefix(msg, "From: vmt-23@example.com\r\n") {
-		t.Fatalf("invalid From header:\n%s", msg)
+	if !strings.HasPrefix(msg, "From: VMT-23@example.com\r\n") {
+		t.Fatalf("From header is wrong:\n%s", msg)
 	}
 	if !strings.Contains(msg, "To: a@example.com, b@example.com\r\n") {
-		t.Fatalf("invalid To header:\n%s", msg)
+		t.Fatalf("To header is wrong:\n%s", msg)
 	}
-	// Non-ASCII subjects must be RFC 2047 encoded so email clients do not display mojibake.
+	// A non-ASCII subject must be RFC 2047 encoded, or the client shows mojibake.
 	if !strings.Contains(msg, "Subject: =?utf-8?") {
-		t.Fatalf("subject not RFC 2047 encoded:\n%s", msg)
+		t.Fatalf("subject was not RFC 2047 encoded:\n%s", msg)
 	}
 	if dec, err := new(mime.WordDecoder).DecodeHeader(mustExtractHeader(t, msg, "Subject")); err != nil {
-		t.Fatalf("failed to decode subject: %v", err)
-	} else if !strings.Contains(dec, "SQL Injection") {
-		t.Fatalf("unexpected decoded subject content: %q", dec)
+		t.Fatalf("subject could not be decoded: %v", err)
+	} else if !strings.Contains(dec, "SQL injection") {
+		t.Fatalf("decoded subject content is wrong: %q", dec)
 	}
 
-	// Body is base64-encoded and should decode to valid HTML.
+	// The body is base64; decoding it must yield valid HTML.
 	parts := strings.SplitN(msg, "\r\n\r\n", 2)
 	if len(parts) != 2 {
-		t.Fatal("email missing header/body separator")
+		t.Fatal("email is missing the header/body separator")
 	}
 	decoded, err := base64.StdEncoding.DecodeString(strings.ReplaceAll(strings.TrimSpace(parts[1]), "\r\n", ""))
 	if err != nil {
-		t.Fatalf("failed to base64-decode body: %v", err)
+		t.Fatalf("body failed base64 decoding: %v", err)
 	}
 	html := string(decoded)
 	if !strings.HasPrefix(html, "<div") {
 		t.Fatalf("body is not HTML: %.80s", html)
 	}
-	// Quotes in the title appear in a text node: double quotes inside HTML text content are valid and need no escaping.
-	// Asserting they remain unescaped prevents accidental quote escaping that would render literal &quot; in text.
-	if !strings.Contains(html, `"SQL Injection"`) {
-		t.Fatalf("quotes in title text node should be preserved verbatim: %.200s", html)
+	// The title appears verbatim in text position: double quotes are legal characters in
+	// HTML text content and need no escaping. Asserting "kept verbatim" guards against
+	// someone later adding a layer of quote escaping that would render Chinese quotes
+	// as &quot;.
+	if !strings.Contains(html, `"SQL injection"`) {
+		t.Fatalf("quotes in the title should be preserved verbatim in text position: %.200s", html)
 	}
 }
 
-// TestEmailEscapesStructuralInjection covers the injections that email HTML bodies must prevent:
-// vulnerability titles and summaries come from the target under test and model output, which are untrusted.
-// Text nodes must escape &, <, and > (otherwise tags can be injected), and attribute values must also escape quotes (otherwise href can be broken out of).
+// TestEmailEscapesStructuralInjection covers the injection the email body actually needs to
+// defend against: the finding title and summary come from the target and model output and are
+// untrusted. Text positions must escape & < > (otherwise tags can be injected), and attribute
+// positions must also escape quotes (otherwise an href can be closed).
 func TestEmailEscapesStructuralInjection(t *testing.T) {
 	m := Message{
 		Items: []Item{{
 			Severity:  "high",
 			Name:      `<script>alert(1)</script>`,
 			Summary:   "a & b > c",
-			DetailURL: `https://vmt-23.local/x?a="onmouseover=alert(1)`,
+			DetailURL: `https://VMT-23.local/x?a="onmouseover=alert(1)`,
 		}},
 	}
 	html := htmlBody(m, 0)
 	if strings.Contains(html, "<script>") {
-		t.Fatalf("unescaped title allows tag injection: %s", html)
+		t.Fatalf("title was not escaped, tags can be injected: %s", html)
 	}
 	if !strings.Contains(html, "&lt;script&gt;") {
 		t.Fatalf("expected escaped entities: %s", html)
@@ -379,10 +387,11 @@ func TestEmailEscapesStructuralInjection(t *testing.T) {
 	if !strings.Contains(html, "a &amp; b &gt; c") {
 		t.Fatalf("& and > were not escaped: %s", html)
 	}
-	// Even though DetailURL is built from admin-configured public_base_url, attribute positions must still
-	// escape quotes—otherwise a URL with quotes could close href and inject event handlers.
+	// The back-link is the admin-configurable public_base_url and is fairly trustworthy, but
+	// attribute positions must still escape quotes -- otherwise a quoted address closes href
+	// and injects an event handler.
 	if strings.Contains(html, `onmouseover=alert(1)">`) {
-		t.Fatalf("href attribute not properly escaped: %s", html)
+		t.Fatalf("href attribute was not escaped correctly: %s", html)
 	}
 	if !strings.Contains(html, "&quot;") {
 		t.Fatalf("quotes in attribute position should be escaped: %s", html)
@@ -396,12 +405,13 @@ func mustExtractHeader(t *testing.T, msg, name string) string {
 			return strings.TrimPrefix(line, name+": ")
 		}
 	}
-	t.Fatalf("header %s not found", name)
+	t.Fatalf("%s header not found", name)
 	return ""
 }
 
 func TestChannelValidateReportsMissingFields(t *testing.T) {
-	// Validation errors are shown directly to operators and must state which field is missing rather than a generic "invalid config".
+	// Validation errors are shown directly to the configurer and must say what is missing
+	// rather than giving a vague "config is invalid".
 	cases := []struct {
 		kind   string
 		cfg    map[string]any
@@ -423,18 +433,19 @@ func TestChannelValidateReportsMissingFields(t *testing.T) {
 		}
 		err := ch.Validate(tc.cfg)
 		if err == nil {
-			t.Errorf("%s config %v should fail validation", tc.kind, tc.cfg)
+			t.Errorf("%s config %v should have failed validation", tc.kind, tc.cfg)
 			continue
 		}
 		if !strings.Contains(err.Error(), tc.substr) {
-			t.Errorf("%s error message should mention %q, got %q", tc.kind, tc.substr, err.Error())
+			t.Errorf("%s error should mention %q, got %q", tc.kind, tc.substr, err.Error())
 		}
 	}
 }
 
-// TestEmailSMTPErrorClassification locks in the semantic distinction between SMTP 4xx and 5xx codes.
-// Treating 4xx as permanent would cause a mail server with greylisting enabled to fail every notification
-// on the first attempt—when greylisting is the exact scenario automatic retries are meant to solve.
+// TestEmailSMTPErrorClassification pins down the semantic distinction between SMTP 4xx and
+// 5xx. If 4xx were also classified as permanent, a greylisting mail server would land every
+// push in failed on the first attempt -- and greylisting is exactly the scenario where
+// automatic retry is most needed.
 func TestEmailSMTPErrorClassification(t *testing.T) {
 	cases := []struct {
 		reply     string
@@ -446,39 +457,41 @@ func TestEmailSMTPErrorClassification(t *testing.T) {
 		{"550 5.1.1 User unknown", true},
 		{"553 5.1.3 Bad address syntax", true},
 		{"554 5.7.1 Relay access denied", true},
-		// When no reply code can be extracted, treat as retryable: better to retry once more than to permanently fail a transient glitch.
+		// When no reply code can be read, treat as retryable: better to try once more than
+		// to write off a possibly transient failure.
 		{"unexpected EOF", false},
 		{"", false},
 	}
 	for _, tc := range cases {
 		err := smtpStageError("recipient rejected", errors.New(tc.reply))
 		if got := IsPermanent(err); got != tc.permanent {
-			t.Errorf("reply %q: expected permanent=%v, got %v", tc.reply, tc.permanent, got)
+			t.Errorf("reply %q: want permanent=%v, got %v", tc.reply, tc.permanent, got)
 		}
-		// Regardless of classification, the original reply text must be preserved for troubleshooting.
+		// Whatever the classification, the original reply must be preserved for the operator.
 		if tc.reply != "" && !strings.Contains(err.Error(), tc.reply) {
-			t.Errorf("original reply text %q was lost: %v", tc.reply, err)
+			t.Errorf("reply %q original text was discarded: %v", tc.reply, err)
 		}
 	}
 }
 
 func TestRegistryCoversAllKinds(t *testing.T) {
-	// All six channels must be registered—missing one would make it silently disappear from the UI dropdown.
+	// All six channels are mandatory -- missing one would silently disappear from the UI
+	// dropdown.
 	want := []string{KindDingTalk, KindEmail, KindFeishu, KindTelegram, KindWebhook, KindWeCom}
 	got := Kinds()
 	if len(got) != len(want) {
-		t.Fatalf("expected %d channels, got %d: %v", len(want), len(got), got)
+		t.Fatalf("should have %d channels, got %d: %v", len(want), len(got), got)
 	}
 	for _, k := range want {
 		if !ValidKind(k) {
 			t.Errorf("channel %s is not registered", k)
 		}
 		if ch, ok := Get(k); !ok || ch.Kind() != k {
-			t.Errorf("channel %s Kind() does not match registry key", k)
+			t.Errorf("channel %s Kind() does not match its registration key", k)
 		}
 	}
 	if ValidKind("nope") {
-		t.Error("unregistered kind should not pass validation")
+		t.Error("an unregistered type should not pass validation")
 	}
 }
 
@@ -486,19 +499,20 @@ func TestPermanentErrorUnwrap(t *testing.T) {
 	base := &permanentSentinel{}
 	err := Permanent(base)
 	if !IsPermanent(err) {
-		t.Fatal("should be recognized as permanent error")
+		t.Fatal("should be recognized as a permanent failure")
 	}
 	if !strings.Contains(err.Error(), "sentinel") {
-		t.Fatalf("error message should pass through underlying error: %v", err)
+		t.Fatalf("error should propagate the underlying message: %v", err)
 	}
 	if Permanent(nil) != nil {
 		t.Fatal("Permanent(nil) must return nil")
 	}
 	if IsPermanent(nil) {
-		t.Fatal("nil is not a permanent error")
+		t.Fatal("nil is not a permanent failure")
 	}
 }
 
 type permanentSentinel struct{}
 
 func (*permanentSentinel) Error() string { return "sentinel" }
+

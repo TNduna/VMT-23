@@ -16,7 +16,7 @@ type LLMProfile struct {
 	Name          string  `json:"name"`
 	Format        string  `json:"format"`
 	BaseURL       string  `json:"base_url,omitempty"`
-	Proxy         string  `json:"proxy,omitempty"` // LLM outbound proxy (http/https/socks5); empty = use environment variables
+	Proxy         string  `json:"proxy,omitempty"` // Outbound LLM proxy (http/https/socks5); empty = use the environment variable.
 	Model         string  `json:"model"`
 	APIKey        string  `json:"-"` // never serialized to UI
 	APIKeyHint    string  `json:"api_key_hint,omitempty"`
@@ -25,11 +25,11 @@ type LLMProfile struct {
 	// ContextWindowK is the model's context window in K tokens, used to size
 	// compaction thresholds. 0 = use a 200K default; capped at 1000 (1M).
 	ContextWindowK int `json:"context_window_k"`
-	// ThinkingType independently controls the thinking switch (thinking.type): "" = do not send (default);
-	// "disabled" = explicitly disable; "enabled" = enable. Decoupled from ReasoningEffort.
+	// ThinkingType independently controls the thinking switch (thinking.type): "" = omit (default);
+	// "disabled" = explicitly off; "enabled" = on. Independent of ReasoningEffort.
 	ThinkingType string `json:"thinking_type"`
-	// ReasoningEffort independently controls thinking intensity: "" = do not send (default);
-	// "low"/"medium"/"high"/"xhigh"/"max" = corresponding intensity. See agent.Config.NewProvider.
+	// ReasoningEffort independently controls reasoning strength: "" = omit (default);
+	// "low"/"medium"/"high"/"xhigh"/"max" = the corresponding strength. See agent.Config.NewProvider.
 	ReasoningEffort string `json:"reasoning_effort"`
 	IsDefault       bool   `json:"is_default"`
 	// Priority orders the failover chain: higher goes first. The ACTIVE profile
@@ -68,8 +68,8 @@ type LLMProfile struct {
 }
 
 // RetryOverride is one profile's optional override of the three retry layers
-// that are per-endpoint: connection (connect) / empty response (empty) / same-provider
-// safe window (stream). Each rule's zero value means "inherit the global policy"; see
+// that are per-endpoint: connection establishment (connect) / empty response (empty) / same-provider safe window
+// (stream). Each rule's zero value means "inherit the global policy"; see
 // RetryRule for the -1 / 0 / >0 semantics.
 type RetryOverride struct {
 	Connect RetryRule `json:"connect"`
@@ -139,7 +139,7 @@ func (d *DB) ProfileByID(id int64) (*LLMProfile, error) {
 // walk the slice front to back.
 func (d *DB) PoolProfiles() ([]*LLMProfile, error) {
 	rows, err := d.Query(`SELECT ` + profileColsKey + ` FROM llm_profiles
-WHERE COALESCE(api_key,'') <> '' AND (is_default OR NOT pool_exclude)
+WHERE format <> 'jev' AND COALESCE(api_key,'') <> '' AND (is_default OR NOT pool_exclude)
 ORDER BY is_default DESC, priority DESC, id ASC`)
 	if err != nil {
 		return nil, err
@@ -158,6 +158,15 @@ ORDER BY is_default DESC, priority DESC, id ASC`)
 
 // SaveProfile inserts (id==0) or updates a profile. Empty apiKey on update keeps existing.
 func (d *DB) SaveProfile(p *LLMProfile) (int64, error) {
+	if p.Format == "jev" && p.IsDefault {
+		return 0, ErrJevProfileJudgeOnly
+	}
+	if p.Format == "jev" && p.ID != 0 {
+		var active bool
+		if err := d.QueryRow(`SELECT is_default FROM llm_profiles WHERE id=$1`, p.ID).Scan(&active); err == nil && active {
+			return 0, ErrJevProfileJudgeOnly
+		}
+	}
 	hint := p.APIKeyHint
 	if len(p.APIKey) >= 4 {
 		hint = "…" + p.APIKey[len(p.APIKey)-4:]
@@ -187,6 +196,7 @@ var (
 	ErrActiveLLMProfileDelete      = errors.New("cannot delete the active LLM profile; activate another profile first")
 	ErrLLMProfileReferencesChanged = errors.New("LLM profile references changed while deleting; retry the request")
 	ErrLLMProfileNotFound          = errors.New("LLM profile not found")
+	ErrJevProfileJudgeOnly         = errors.New("Jev System One config is only for interception judgment model, cannot be used for conversation or tasks")
 )
 
 func (d *DB) DeleteProfile(id int64) error {
@@ -422,6 +432,16 @@ func (d *DB) SetActiveProfile(id int64) error {
 		return err
 	}
 	defer tx.Rollback()
+	var format string
+	if err := tx.QueryRow(`SELECT format FROM llm_profiles WHERE id=$1 FOR KEY SHARE`, id).Scan(&format); err != nil {
+		if err == sql.ErrNoRows {
+			return ErrLLMProfileNotFound
+		}
+		return err
+	}
+	if format == "jev" {
+		return ErrJevProfileJudgeOnly
+	}
 	if _, err := tx.Exec(`UPDATE llm_profiles SET is_default=false WHERE is_default`); err != nil {
 		return err
 	}
@@ -445,20 +465,20 @@ type Agent struct {
 	Role             string `json:"role"`
 	Builtin          bool   `json:"builtin"`
 	Enabled          bool   `json:"enabled"`
-	LLMProfileID     *int64 `json:"llm_profile_id"`    // Bound LLM profile; nil=follow task/session pin, then fall back to global active
-	MaxTurns         int    `json:"max_turns"`         // Max turns per run; 0=unlimited
-	RunSecs          int    `json:"run_seconds"`       // Worker per-run wall-clock limit (seconds); 0=unlimited
-	WebSearch        bool   `json:"web_search"`        // Whether web search is enabled (gated by global system switch)
-	InteractiveShell bool   `json:"interactive_shell"` // Whether interactive shell (persistent PTY session tool family) is enabled
-	WrapupPrompt     string `json:"wrapup_prompt"`     // Wrap-up prompt (settlement prompt on timeout/turn exhaustion); empty=use built-in code default
-	WrapupMaxTurns   int    `json:"wrapup_max_turns"`  // Turn budget for the wrap-up phase itself; 0=use built-in code default (per agent)
-	// Task-level timeout wrap-up prompt (separate from per-run; worker/planner only); empty/0=use built-in code default.
+	LLMProfileID     *int64 `json:"llm_profile_id"`    // Bound LLM profile; nil = follow the task/conversation pin, then fall back to the global active profile.
+	MaxTurns         int    `json:"max_turns"`         // Maximum turns per run; 0 = unlimited.
+	RunSecs          int    `json:"run_seconds"`       // Worker wall-clock limit per run, in seconds; 0 = unlimited.
+	WebSearch        bool   `json:"web_search"`        // Whether web search is enabled (gated by the global system switch).
+	InteractiveShell bool   `json:"interactive_shell"` // Whether the interactive shell tool family (persistent PTY sessions) is enabled.
+	WrapupPrompt     string `json:"wrapup_prompt"`     // Wrap-up prompt (settlement prompt when time or turn budget is exhausted); empty = built-in default.
+	WrapupMaxTurns   int    `json:"wrapup_max_turns"`  // Turn budget for the wrap-up phase; 0 = built-in default (varies by agent).
+	// Task-timeout wrap-up prompt (separate from the per-run pair; used only by worker/planner); empty/0 = built-in default.
 	TaskTimeoutWrapupPrompt   string `json:"task_timeout_wrapup_prompt"`
 	TaskTimeoutWrapupMaxTurns int    `json:"task_timeout_wrapup_max_turns"`
-	// P3 trigger post-processing policy (meaningful only for custom agents):
-	// TriggerRunMode  serial|parallel — queue serially / spawn a concurrent session per trigger
+	// P3 post-trigger processing strategy (relevant only to custom agents):
+	// TriggerRunMode  serial|parallel — queue serially / start a separate concurrent session for each trigger
 	// TriggerMergeMode by_task|all|none — serial only: merge by task / merge all / do not merge
-	// TriggerMaxParallel — per-agent concurrency limit for parallel mode; 0=unlimited
+	// TriggerMaxParallel — per-agent concurrency limit for parallel mode; 0 = unlimited
 	TriggerRunMode     string `json:"trigger_run_mode"`
 	TriggerMergeMode   string `json:"trigger_merge_mode"`
 	TriggerMaxParallel int    `json:"trigger_max_parallel"`
@@ -613,6 +633,15 @@ func (d *DB) SetAgentLLMProfile(key string, id *int64) error {
 	if err := lockLLMProfileForReference(tx, id); err != nil {
 		return err
 	}
+	if id != nil {
+		var format string
+		if err := tx.QueryRow(`SELECT format FROM llm_profiles WHERE id=$1`, *id).Scan(&format); err != nil {
+			return err
+		}
+		if format == "jev" {
+			return ErrJevProfileJudgeOnly
+		}
+	}
 	if _, err := tx.Exec(`UPDATE agents SET llm_profile_id=$1 WHERE id=$2`, id, agentID); err != nil {
 		return err
 	}
@@ -643,7 +672,7 @@ func (d *DB) SetAgentWebSearch(key string, on bool) error {
 }
 
 // SetAgentInteractiveShell toggles whether an agent gets the interactive shell
-// (persistent PTY session) tool family + Bash prompt linkage (see docs §14.2).
+// (persistent PTY sessions) tool family + Bash prompt integration (see interactive shell design §14.2).
 func (d *DB) SetAgentInteractiveShell(key string, on bool) error {
 	_, err := d.Exec(`UPDATE agents SET interactive_shell=$1 WHERE key=$2`, on, key)
 	return err
@@ -680,9 +709,9 @@ func (d *DB) SetAgentRunSeconds(key string, runSecs int) error {
 	return err
 }
 
-// SetAgentTriggerBehavior stores an agent's P3 trigger post-processing policy:
-// runMode (serial|parallel) / mergeMode (by_task|all|none) / maxParallel (parallel mode only, 0=unlimited).
-// Enums are allowlist-validated and fall back to defaults on invalid values to keep the scheduler pump clean.
+// SetAgentTriggerBehavior stores an agent's P3 post-trigger processing strategy:
+// runMode(serial|parallel) / mergeMode(by_task|all|none) / maxParallel (used in parallel mode; 0 = unlimited).
+// Values are checked against allowlists; invalid values fall back to defaults to prevent corrupt data from disrupting the scheduler pump.
 func (d *DB) SetAgentTriggerBehavior(key, runMode, mergeMode string, maxParallel int) error {
 	switch runMode {
 	case "serial", "parallel":
@@ -736,7 +765,7 @@ func (d *DB) CurrentPrompt(agentID int64) (string, error) {
 	return tmpl.String, err
 }
 
-// SeedPromptIfEmpty writes the code-default template as the agent's first prompt
+// SeedPromptIfEmpty writes the built-in default template as the agent's first prompt
 // version ONLY when it has none yet (current_prompt_id IS NULL). Mirrors
 // SeedTool's first-insert-only philosophy: a user's edited prompt is never
 // clobbered on restart. Idempotent — a no-op once any version exists.
@@ -748,14 +777,14 @@ func (d *DB) SeedPromptIfEmpty(agentID int64, tmpl string) error {
 	if cur.Valid {
 		return nil // already seeded or user-edited → leave it
 	}
-	_, err := d.SavePrompt(agentID, tmpl, "Built-in default", "system")
+	_, err := d.SavePrompt(agentID, tmpl, "built-in default", "system")
 	return err
 }
 
 // ResetPromptToDefault appends the code-default template as a new version and
-// points current at it — the explicit "Restore to built-in default" action.
+// points current at it — the explicit "reset to built-in default" action.
 func (d *DB) ResetPromptToDefault(agentID int64, tmpl string) (int, error) {
-	return d.SavePrompt(agentID, tmpl, "Restored to built-in default", "system")
+	return d.SavePrompt(agentID, tmpl, "reset to built-in default", "system")
 }
 
 // SavePrompt appends a new version and points current_prompt_id at it.
@@ -815,7 +844,7 @@ type MCPServer struct {
 	Env       json.RawMessage `json:"env"`
 	URL       string          `json:"url,omitempty"`
 	Enabled   bool            `json:"enabled"`
-	Insecure  bool            `json:"insecure"` // http: skip TLS cert verification (self-signed servers, issue #108)
+	Insecure  bool            `json:"insecure"`        // http: skip TLS cert verification (self-signed servers, issue #108)
 	Tools     []string        `json:"tools,omitempty"` // cached tool names (mcp_tools_cache)
 }
 
