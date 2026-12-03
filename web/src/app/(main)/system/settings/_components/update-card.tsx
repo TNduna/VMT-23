@@ -42,7 +42,8 @@ export function UpdateCard() {
   const [info, setInfo] = React.useState<UpdateCheck | null>(null);
   const [checking, setChecking] = React.useState(true);
   const [progress, setProgress] = React.useState<UpdateProgress | null>(null);
-  // 与 progress 分开：暂存完成后进程就没了，SSE 会断，此时要切到轮询 /api/version。
+  // Tracked separately from progress: once staging completes the process exits and SSE drops,
+  // at which point we switch to polling /api/version.
   const [restarting, setRestarting] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
 
@@ -72,8 +73,9 @@ export function UpdateCard() {
 
   React.useEffect(() => () => streamRef.current?.close(), []);
 
-  // quiet 同时决定要不要绕过后端缓存：进页面时的自动检查用缓存（顶栏刚查过），
-  // 用户手动点「检查更新」则强制回源，否则刚发布的版本要等缓存过期才看得到。
+  // quiet also controls whether to bypass the backend cache: automatic checks on page load
+  // use the cache (the top bar just checked), whereas clicking "Check for updates" forces
+  // a live upstream check so newly published releases appear immediately.
   const check = React.useCallback((quiet = false) => {
     setChecking(true);
     api
@@ -115,10 +117,11 @@ export function UpdateCard() {
     }
   };
 
-  // 携带管理员 JWT 轮询 /api/version 直到版本号变化。
+  // Poll /api/version with the admin JWT until the version string changes.
   //
-  // 判据必须是"版本变了"而不是"能连上了"：换装过程中旧版本会短暂地重新起来一次
-  // （那一次只负责把 CAUTIOUSMEMORY.new 换上去然后立刻退出），只看连通性会误判成功。
+  // Completion must be determined by a version change rather than mere reachability:
+  // during the swap the old binary starts briefly once more (only to move VMT-23.new
+  // into place and exit immediately), so checking connectivity alone would false-positive.
   const waitForNewVersion = React.useCallback(async (fromVersion: string) => {
     setRestarting(true);
     const deadline = Date.now() + RESTART_TIMEOUT_MS;
@@ -133,15 +136,15 @@ export function UpdateCard() {
           return;
         }
       } catch {
-        // 重启窗口内连不上是预期的，继续轮询。
+        // Connection failures during the restart window are expected; keep polling.
       }
     }
     setRestarting(false);
     setBusy(false);
-    toast.error("Waiting for service restart timed out. Please check backend logs, or confirm CAUTIOUSMEMORY is started via start.sh / start.bat.");
+    toast.error("Waiting for service restart timed out. Please check backend logs, or confirm VMT-23 is started via start.sh / start.bat.");
   }, []);
 
-  // 订阅更新进度。SSE 不走 Next 的 /api 重写（那层会缓冲，事件推不出来）。
+  // Subscribe to update progress. SSE bypasses Next's /api rewrite (which buffers responses and blocks streaming events).
   const openStream = React.useCallback(
     (fromVersion: string) => {
       streamRef.current?.close();
@@ -167,9 +170,9 @@ export function UpdateCard() {
       };
       streamRef.current = es;
       es.onerror = () => {
-        // 进程退出时 SSE 必然断开。如果已经进入等待重启，这属于正常现象，
-        // 交给 /api/version 轮询继续判定即可。
-        // EventSource 自动重连，恢复服务端保存的当前进度。
+        // SSE naturally disconnects when the process exits. If already waiting for restart,
+        // this is normal and /api/version polling will detect completion.
+        // EventSource reconnects automatically and resumes server-saved progress.
       };
       return es;
     },
@@ -227,13 +230,14 @@ export function UpdateCard() {
 
   const phase = progress?.phase;
   const showProgress = busy || restarting;
-  // 只有下载阶段拿得到真实百分比（按 Content-Length 算）。校验/解压/等待重启都是
-  // 时长不可知的阶段，进度条填满并加个脉冲动画表示"在忙但说不准还要多久"。
+  // Only the download phase provides a real percentage (from Content-Length). Verification,
+  // extraction, and restart waiting have indeterminate durations, so fill the bar and pulse
+  // to indicate ongoing work.
   const downloading = !restarting && phase === "downloading";
   const pct = downloading ? Math.max(progress?.percent ?? 0, 0) : 100;
 
   return (
-    // 设置页是多列瀑布流布局，卡片自己负责行间距并禁止跨列断开（见 page.tsx 的注释）。
+    // Settings uses a multi-column masonry layout; each card handles its own bottom margin and prevents column breaks (see page.tsx).
     <Card className="mb-4 break-inside-avoid md:mb-6">
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-base">
@@ -358,7 +362,7 @@ export function UpdateCard() {
               Docker updates only replace the program itself, do not update playwright / nmap etc. toolchains in the image, and
               <span className="font-mono"> docker compose up -d </span>
               after container rebuild reverts to image's bundled version. To upgrade the image together, run
-              <span className="font-mono"> docker compose pull CAUTIOUSMEMORY &amp;&amp; docker compose up -d CAUTIOUSMEMORY</span>。
+              <span className="font-mono"> docker compose pull VMT-23 &amp;&amp; docker compose up -d VMT-23</span>.
           </p>
         )}
 
@@ -414,7 +418,7 @@ export function UpdateCard() {
         </div>
 
           <p className="text-xs text-muted-foreground">
-            One-click update relies on the guardian script to restart the program. Please start CAUTIOUSMEMORY via <span className="font-mono">start.sh</span> (Windows: <span className="font-mono">start.bat</span>); running CAUTIOUSMEMORY directly, the program won't be automatically restarted after exit.
+            One-click update relies on the guardian script to restart the program. Please start VMT-23 via <span className="font-mono">start.sh</span> (Windows: <span className="font-mono">start.bat</span>); running VMT-23 directly, the program won't be automatically restarted after exit.
         </p>
       </CardContent>
     </Card>

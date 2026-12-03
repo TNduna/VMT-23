@@ -5,7 +5,7 @@ import i18n from "@/lib/i18n";
 const AUTH_PAGES = ["/login", "/setup"];
 
 export async function proxy(request: NextRequest) {
-  // Mock demo：无真实登录，放行所有页面（客户端 auth 守卫也会放行）。
+  // Mock demo: no real login, allow all pages (client-side auth guard also allows them).
   if (process.env.NEXT_PUBLIC_MOCK === "1") return NextResponse.next();
 
   // Pages served by Next dev must pass the same gate as the embedded UI.
@@ -21,10 +21,10 @@ export async function proxy(request: NextRequest) {
     gate = await fetch(new URL("/api/basic-auth/check", backend), {
       headers: local
         ? {
-            cookie: request.headers.get("cookie") ?? "",
-            authorization: request.headers.get("authorization") ?? "",
-            "x-forwarded-proto": request.nextUrl.protocol.replace(":", ""),
-          }
+          cookie: request.headers.get("cookie") ?? "",
+          authorization: request.headers.get("authorization") ?? "",
+          "x-forwarded-proto": request.nextUrl.protocol.replace(":", ""),
+        }
         : {},
       credentials: "omit",
       cache: "no-store",
@@ -54,15 +54,15 @@ export async function proxy(request: NextRequest) {
   };
 
   const { pathname } = request.nextUrl;
-  const token = request.cookies.get("CAUTIOUSMEMORY_token")?.value;
+  const token = request.cookies.get("vmt23_token")?.value ?? request.cookies.get("artex_token")?.value;
   const isAuthPage = AUTH_PAGES.some((p) => pathname === p || pathname.startsWith(`${p}/`));
 
-  // 未登录 → 跳转登录页
+  // Not logged in -> redirect to login page
   if (!token && !isAuthPage) {
     return finish(NextResponse.redirect(new URL("/login", request.url)));
   }
 
-  // 已登录时访问登录/初始化页 → 跳转主界面
+  // Already logged in when visiting login/setup page -> redirect to main UI
   if (token && isAuthPage) {
     return finish(NextResponse.redirect(new URL("/function/tasks", request.url)));
   }
@@ -71,7 +71,7 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // 跳过 Next.js 内部路由、API 路由、favicon 及 public/ 下的静态文件（含图片、字体等）
+  // Skip Next.js internal routes, API routes, favicon, and static files under public/ (images, fonts, etc.)
   matcher: [
     "/((?!_next/static|_next/image|favicon\\.ico|api/|.*\\.(?:png|jpg|jpeg|gif|webp|svg|ico|woff2?|ttf|otf)$).*)",
   ],

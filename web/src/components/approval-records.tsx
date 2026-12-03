@@ -413,7 +413,7 @@ export function ApprovalDetail({
             <MatchCell row={current} showReason={false} />
           </div>
           <p className="whitespace-pre-wrap break-words text-sm leading-7 [overflow-wrap:anywhere]">
-            {current.reason?.replace(/^\[模型\]\s*/, "") || t("approval.reason_not_recorded")}
+            {current.reason?.replace(/^\[(?:Model|\u6a21\u578b)\]\s*/, "") || t("approval.reason_not_recorded")}
           </p>
           {audit?.decision_reason ? <p className="text-sm">{audit.decision_reason}</p> : null}
           {audit?.effective_action ? <p className="text-sm">{t("approval.final_action")}: {t(`approval.action.${audit.effective_action}`)}</p> : null}
@@ -527,7 +527,7 @@ export function ApprovalDetail({
               ) : null}
               <CodeBlock
                 label={`${initialLabel}: ${t(`approval.action.${audit.initial_action}`) ?? audit.initial_action}`}
-                text={audit.initial_reason.replace(/^\[模型\]\s*/, "")}
+                text={audit.initial_reason.replace(/^\[(?:Model|\u6a21\u578b)\]\s*/, "")}
               />
               <CodeBlock
                 label={t("approval.execution_output")}

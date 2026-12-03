@@ -60,7 +60,7 @@ export function FindingAutoChat({
     .slice(0, 100);
   const conversationTitle = t("finding_auto_chat.title", { id: findingId, title: safeTitle });
   const conversationPrefix = t("finding_auto_chat.title_prefix", { id: findingId });
-  const storageKey = `CAUTIOUSMEMORY.finding.${agentKey}-conversation.${findingId}`;
+  const storageKey = `VMT-23.finding.${agentKey}-conversation.${findingId}`;
 
   const createConversation = React.useCallback(async () => {
     setManualEmpty(false);
@@ -121,7 +121,7 @@ export function FindingAutoChat({
       try {
         const items = await api.conversations();
         if (!live) return;
-        const legacyPrefix = `漏洞 #${findingId} ·`;
+        const legacyPrefix = `\u6f0f\u6d1e #${findingId} ·`;
         setHistory(
           items.filter(
             (item) =>
@@ -169,7 +169,7 @@ export function FindingAutoChat({
     if (!open || !conversation || loading || !messages.length) return;
     const viewport = chatViewportRef.current;
     if (!viewport) return;
-    const key = `CAUTIOUSMEMORY.conversation-scroll.${conversation.id}`;
+    const key = `VMT-23.conversation-scroll.${conversation.id}`;
     const saved = window.sessionStorage.getItem(key);
     requestAnimationFrame(() => {
       if (saved != null) viewport.scrollTop = Number(saved) || 0;
@@ -206,7 +206,7 @@ export function FindingAutoChat({
     setSending(true);
     setInput("");
     const firstQuestion = !messages.some((item) => item.kind === "user");
-    const message = firstQuestion ? `@[漏洞#${findingId} ${safeTitle}] ${question}` : question;
+    const message = firstQuestion ? `@[Vulnerability#${findingId} ${safeTitle}] ${question}` : question;
     try {
       await api.sendConversationMessage(conversation.id, message);
       setRunning(true);
@@ -364,7 +364,7 @@ export function FindingAutoChat({
           onScroll={(event) => {
             if (conversation)
               window.sessionStorage.setItem(
-                `CAUTIOUSMEMORY.conversation-scroll.${conversation.id}`,
+                `VMT-23.conversation-scroll.${conversation.id}`,
                 String(event.currentTarget.scrollTop),
               );
           }}

@@ -49,7 +49,8 @@ function fmtTime(ts: string) {
 
 function usesStructuredReproduction(report: string) {
   return (
-    /^##\s+(?:复现步骤|测试过程|复现过程)\s*$/im.test(report) && /^\s*(?:###\s*)?步骤\s*\d+[.、:：)）]/im.test(report)
+    /^##\s+(?:\u590d\u73b0\u6b65\u9aa4|\u6d4b\u8bd5\u8fc7\u7a0b|\u590d\u73b0\u8fc7\u7a0b)\s*$/im.test(report) &&
+    /^\s*(?:###\s*)?\u6b65\u9aa4\s*\d+[.\u3001:\uff1a)\uff09]/im.test(report)
   );
 }
 
@@ -227,10 +228,10 @@ function FindingDetailInner() {
 
         {/* Tab content */}
         <div className="flex-1 p-4 lg:p-6">
-          {/* 概览：左（摘要 + 证据）/ 右（状态区） */}
+          {/* Overview: left (summary + evidence) / right (status panel) */}
           <TabsContent value="overview" className="mt-0">
             <div className="grid gap-4 lg:grid-cols-3">
-              {/* 左栏 */}
+              {/* Left column */}
               <div className="flex flex-col gap-4 lg:col-span-2">
                 <Card>
                   <CardHeader>
@@ -311,21 +312,21 @@ function FindingDetailInner() {
                 )}
               </div>
 
-              {/* 右栏：状态区 */}
+              {/* Right column: status panel */}
               <div className="flex min-w-0 flex-col gap-4 lg:sticky lg:top-24 lg:self-start">
                 <Card className="h-fit">
                   <CardHeader>
                     <CardTitle className="text-sm">{t("finding_detail.status")}</CardTitle>
                   </CardHeader>
                   <CardContent className="divide-y">
-                    {/* 漏洞 ID */}
+                    {/* Finding ID */}
                     <FieldRow label={t("finding_detail.finding_id")}>
                       <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-muted-foreground text-xs">
                         #{finding.id}
                       </code>
                     </FieldRow>
 
-                    {/* 严重等级 */}
+                    {/* Severity */}
                     <FieldRow label={t("finding_detail.severity")}>
                       {finding.inherited ? (
                         <StatusBadge domain="severity" value={finding.severity} dot />
@@ -350,7 +351,7 @@ function FindingDetailInner() {
                       )}
                     </FieldRow>
 
-                    {/* 处理状态 */}
+                    {/* Status */}
                     <FieldRow label={t("finding_detail.finding_status")}>
                       {finding.inherited ? (
                         <StatusBadge domain="finding" value={finding.status} dot />
@@ -375,7 +376,7 @@ function FindingDetailInner() {
                       )}
                     </FieldRow>
 
-                    {/* 漏洞类型 */}
+                    {/* Vulnerability type */}
                     <FieldRow label={t("finding_detail.finding_type")}>
                       {finding.vulnclass ? (
                         <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">{finding.vulnclass}</code>
@@ -384,7 +385,7 @@ function FindingDetailInner() {
                       )}
                     </FieldRow>
 
-                    {/* 涉及资产 */}
+                    {/* Affected assets */}
                     <FieldRow label={t("finding_detail.affected_assets")}>
                       {finding.assets && finding.assets.length > 0 ? (
                         <div className="flex flex-wrap justify-end gap-1">
@@ -403,7 +404,7 @@ function FindingDetailInner() {
                       )}
                     </FieldRow>
 
-                    {/* 所属任务 */}
+                    {/* Parent task */}
                     <FieldRow label={t("finding_detail.task")}>
                       {finding.task_id ? (
                         <Link
@@ -419,7 +420,7 @@ function FindingDetailInner() {
                       )}
                     </FieldRow>
 
-                    {/* 发现时间 */}
+                    {/* Discovered at */}
                     <FieldRow label={t("finding_detail.discovered_at")}>
                       <span className="tabular-nums">{fmtTime(finding.ts)}</span>
                     </FieldRow>
@@ -435,7 +436,7 @@ function FindingDetailInner() {
             </div>
           </TabsContent>
 
-          {/* 链路图：从任务初始节点回溯到本漏洞节点的攻击链路 */}
+          {/* Lineage graph: attack path traced from the task's initial node to this finding node */}
           <TabsContent value="lineage" className="mt-0">
             <FindingLineageView findingId={finding.id} />
           </TabsContent>

@@ -261,7 +261,7 @@ export function TrafficHistory({ taskId }: { taskId?: string }) {
     [hosts, hostCountSortDirection],
   );
 
-  // "清空" for the unfiltered purge, "删除" for the host-scoped ones — the dialog's
+  // "Clear" for the unfiltered purge, "Delete" for the host-scoped ones — the dialog's
   // title and its confirm button both follow from which is in play.
   const deleteVerb = deleteMode === "all" ? "Clear" : "Delete";
   const deleteTitle = deleteMode
@@ -497,7 +497,7 @@ export function TrafficHistory({ taskId }: { taskId?: string }) {
                     setPickerOpen(false);
                   }}
                 >
-                  Delete selected（{selectedHosts.length}）
+                  Delete selected ({selectedHosts.length})
                 </Button>
               </div>
             </PopoverContent>
@@ -520,7 +520,7 @@ export function TrafficHistory({ taskId }: { taskId?: string }) {
           </Button>
         )}
         {/* Outline rather than a second destructive button: this one ignores every
-            filter, so it must not look one mis-click away from "删除该目标". */}
+            filter, so it must not look one mis-click away from "Delete this target". */}
         {!taskScoped && (
           <Button
             variant="outline"

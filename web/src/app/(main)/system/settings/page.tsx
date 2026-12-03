@@ -75,19 +75,19 @@ export default function SystemSettingsPage() {
   const [proxyReconnectMax, setProxyReconnectMax] = React.useState("5");
   const [proxyReconnectInterval, setProxyReconnectInterval] = React.useState("30");
   const [savingEgressVisibility, setSavingEgressVisibility] = React.useState(false);
-  // 出口探测：测一次真实请求，拿到"直连 / 经全局代理"两条出口 IP。
+  // Egress probe: send a real request to obtain both direct and global-proxy egress IPs.
   const [egressTesting, setEgressTesting] = React.useState(false);
   const [egressReport, setEgressReport] = React.useState<EgressReport | null>(null);
-  // 请求序号：改了输入/保存/切捕获之后，在途请求回来时序号已经变了，直接丢弃。
-  // 不这么做会出现"结果刚被清空，又被上一次的响应填回来"。
+  // Request sequence counter: discard stale in-flight responses if input/save/capture changed meanwhile,
+  // avoiding a cleared result getting overwritten by an earlier response.
   const egressSeq = React.useRef(0);
-  // 清空结果并作废在途请求。
+  // Clear displayed results and invalidate in-flight probe requests.
   const clearEgressReport = () => {
     egressSeq.current += 1;
     setEgressReport(null);
     setEgressTesting(false);
   };
-  // 探测地址：留空用公网回显；隔离网填内网回显服务。
+  // Probe URL: blank uses public echo services; air-gapped networks use an internal echo service.
   const [egressProbeUrl, setEgressProbeUrl] = React.useState("");
   const [savingEgressProbeUrl, setSavingEgressProbeUrl] = React.useState(false);
   const [testing, setTesting] = React.useState(false);
@@ -100,12 +100,12 @@ export default function SystemSettingsPage() {
   const [savingWorkers, setSavingWorkers] = React.useState(false);
   const [workerPools, setWorkerPools] = React.useState<WorkerPool[]>([]);
   const [llmProfiles, setLlmProfiles] = React.useState<LLMProfile[]>([]);
-  // 操作约束注入范围(默认都开)。
+  // Operational constraint injection targets (both enabled by default).
   const [injectPlanner, setInjectPlanner] = React.useState(true);
   const [injectWorker, setInjectWorker] = React.useState(true);
-  // 实验功能:noa 上下文压缩(默认关)。
+  // Experimental feature: noa context compaction (disabled by default).
   const [noaCompaction, setNoaCompaction] = React.useState(false);
-  // 纯前端偏好：不走 /api/settings，直接读写 localStorage。
+  // Pure frontend preference: read/written directly in localStorage without calling /api/settings.
   const sendMode = useChatSendMode();
   const {
     enabled: showEgressIp,
@@ -266,7 +266,7 @@ export default function SystemSettingsPage() {
       .setSettings({ traffic_capture: v })
       .then((s) => {
         apply(s);
-        // 捕获开关一变，② 的链路就变了，旧结果不能留。
+        // Toggling capture changes path (2), so discard stale probe results.
         clearEgressReport();
       })
       .catch(() => setTrafficCapture(!v)) // revert on failure
@@ -476,7 +476,7 @@ export default function SystemSettingsPage() {
       .setSettings({ global_proxy: globalProxyInput.trim() })
       .then((s) => {
         apply(s);
-        // 保存后链路变了，旧结果（尤其"尚未保存"）立刻失效。
+        // Saving changes the active path; invalidate prior results (especially "unsaved" ones).
         clearEgressReport();
         if (showEgressIp) void probeEgress().catch(() => undefined);
         toast.success(globalProxyInput.trim() ? "Global proxy saved." : "Global proxy cleared; using a direct connection.");
@@ -585,7 +585,7 @@ export default function SystemSettingsPage() {
     }
   };
 
-  // 测表单里当前的值，不要求先保存；后端返回直连 / 经代理两条。
+  // Test the current form value without saving first; backend returns both direct and proxied checks.
   const testEgress = () => {
     const seq = ++egressSeq.current;
     setEgressTesting(true);
@@ -597,10 +597,10 @@ export default function SystemSettingsPage() {
         probe_url: egressProbeUrl.trim(),
       })
       .then((rep) => {
-        if (seq !== egressSeq.current) return; // 期间改过配置，这份结果已经过期
+        if (seq !== egressSeq.current) return; // Config changed while in flight; discard stale result.
         setEgressReport(rep);
         if (rep.ok) {
-          // 先取 ②：直连那行永远成功，先命中它会把直连 IP 当成出口报出去。
+          // Prefer check (2) first: the direct row always succeeds and matching it first would report the direct IP.
           const hit =
             rep.checks.find((c) => c.key === "global" && !c.skipped && c.result.ok) ??
             rep.checks.find((c) => !c.skipped && c.result.ok);
@@ -890,14 +890,14 @@ export default function SystemSettingsPage() {
                       disabled={!loaded || savingGlobalProxy}
                       onChange={(e) => {
                         setGlobalProxyInput(e.target.value);
-                        // 旧结果对应的是上一次的地址，留着会让人以为新值已经测过。
+                        // Prior results correspond to the previous address; keeping them would look like the new value was tested.
                         clearEgressReport();
                       }}
                     />
                     <Button type="button" onClick={saveGlobalProxy} disabled={!loaded || savingGlobalProxy}>
                       Save
                     </Button>
-                    {/* 测表单里当前的值，不要求先保存。 */}
+                    {/* Test the current form value without saving first. */}
                     <Button type="button" variant="outline" onClick={testEgress} disabled={!loaded || egressTesting}>
                       {egressTesting ? "Testing…" : "Test proxy"}
                     </Button>
@@ -961,7 +961,7 @@ export default function SystemSettingsPage() {
                     onCheckedChange={(checked) => void toggleEgressVisibility(checked)}
                   />
                 </div>
-                {/* 紧贴结果区：用户看两行时正好需要它。细节放文档。 */}
+                {/* Placed right next to results where users compare both lines; details belong in docs. */}
                 <details className="text-xs">
                   <summary className="text-muted-foreground cursor-pointer select-none">About egress IP tests</summary>
                   <p className="text-muted-foreground mt-2 leading-relaxed">
@@ -969,7 +969,7 @@ export default function SystemSettingsPage() {
                     If a custom address is configured, only that service is used. Compare the direct and proxy IPs in the results to verify the proxy. You can test a changed address without saving it first.
                   </p>
                 </details>
-                {/* 内网里公网回显不可达，两行都会失败——不是代理坏了。 */}
+                {/* In intranets where public echo services are unreachable, both rows fail — that does not mean the proxy is broken. */}
                 <details className="text-xs">
                   <summary className="text-muted-foreground cursor-pointer select-none">
                     Custom IP probe service (optional)
@@ -1009,7 +1009,7 @@ export default function SystemSettingsPage() {
                 {egressReport && (
                   <div className="flex flex-col gap-1 text-xs">
                     {egressReport.checks.map((c) => {
-                      // 经 MITM 时 via 是 HTTP（MITM 自己是代理），标出来会让人以为填错了。
+                      // When routed via MITM, `via` is HTTP (MITM itself is a proxy); displaying it would look like a misconfiguration.
                       const viaCapture = !!c.path && c.path !== egressReport.configured;
                       return (
                         <div key={c.key} className="flex flex-wrap items-center gap-x-2">
@@ -1042,7 +1042,7 @@ export default function SystemSettingsPage() {
                           ) : c.result.ok ? (
                             <span className="font-mono">
                               <span title="Egress IP as seen by the external service">{c.result.exit_ip}</span> ·{" "}
-                              <span title="Full round-trip time from CAUTIOUSMEMORY sending the request to receiving the response, including the proxy hop when used">
+                              <span title="Full round-trip time from VMT-23 sending the request to receiving the response, including the proxy hop when used">
                                 {c.result.latency_ms}ms
                               </span>
                               {c.result.via && c.result.via !== "direct" && !viaCapture && (
@@ -1053,7 +1053,7 @@ export default function SystemSettingsPage() {
                               )}
                             </span>
                           ) : (
-                            // 只显示第一个地址的原因：refused=代理没开，timeout=出不了网。
+                            // Show only the first probe's error: refused = proxy not running, timeout = no internet access.
                             <span className="text-destructive">
                               {c.result.probes?.find((p) => p.error)?.error ?? c.result.error}
                             </span>
@@ -1520,7 +1520,7 @@ export default function SystemSettingsPage() {
                       Uses DeepSeek's separate Search and Fetch APIs for search and page extraction. The selected Agent model generates queries and summarizes results.
                     </p>
                     <p className="text-muted-foreground text-xs leading-relaxed">
-                      Search requests are sent from the CAUTIOUSMEMORY server to DeepSeek and can use the separate egress proxy above. The API key is stored in server settings and is never displayed.
+                      Search requests are sent from the VMT-23 server to DeepSeek and can use the separate egress proxy above. The API key is stored in server settings and is never displayed.
                     </p>
                     <div className="flex items-center gap-2">
                       <Input

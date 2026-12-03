@@ -59,7 +59,7 @@ function statusText(s: TaskSchedule) {
 }
 
 function formatTime(value?: string) {
-  return value ? new Date(value).toLocaleString("zh-CN") : "—";
+  return value ? new Date(value).toLocaleString("en-US") : "—";
 }
 
 function formatDateValue(value?: string) {
@@ -119,7 +119,7 @@ function nextWindowLabel(value?: string, timezone?: string) {
   if (!value) return "—";
   try {
     const timeZone = timezone && timezone !== "Local" ? timezone : undefined;
-    return new Intl.DateTimeFormat("zh-CN", {
+    return new Intl.DateTimeFormat("en-US", {
       timeZone,
       year: "numeric",
       month: "2-digit",

@@ -216,7 +216,7 @@ function CaseDetail() {
                         report_updated: "Unified report updated",
                       } as Record<string, string>
                     )[e.action] ?? e.action}{" "}
-                    · {new Date(e.created_at).toLocaleString("zh-CN")}
+                    · {new Date(e.created_at).toLocaleString("en-US")}
                   </p>
                   <p className="text-muted-foreground">
                     {e.reason}

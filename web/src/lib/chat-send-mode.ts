@@ -10,7 +10,7 @@ import { getLocalStorageValue, setLocalStorageValue } from "@/lib/local-storage.
 // this brings back the old key binding as an option.
 export type ChatSendMode = "enter" | "ctrl-enter";
 
-export const CHAT_SEND_MODE_KEY = "CAUTIOUSMEMORY_chat_send_mode";
+export const CHAT_SEND_MODE_KEY = "VMT23_chat_send_mode";
 export const DEFAULT_CHAT_SEND_MODE: ChatSendMode = "enter";
 
 export const CHAT_SEND_MODE_OPTIONS: { value: ChatSendMode; label: string }[] = [

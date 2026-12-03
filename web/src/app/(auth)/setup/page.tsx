@@ -20,8 +20,8 @@ export default function SetupPage() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [checking, setChecking] = useState(true);
-  // 查不到初始化状态时不能默认当成"未初始化"——那样会把初始化表单摆给一个
-  // 其实已经设过密码的实例，用户照着填就会覆盖掉原密码。此时关闭入口。
+  // Do not treat an unreadable initialization status as "not initialized" — doing so would expose
+  // the setup form on an already-configured instance and risk overwriting the existing password.
   const [unavailable, setUnavailable] = useState(false);
 
   useEffect(() => {
@@ -71,7 +71,7 @@ export default function SetupPage() {
           <div className="absolute size-60 rounded-full border border-primary-foreground/15" />
           <div className="absolute size-40 rounded-full border border-primary-foreground/20" />
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/logo.png" alt="CAUTIOUSMEMORY" width={160} height={160} className="relative brightness-0 invert" />
+          <img src="/logo.png" alt="VMT-23" width={160} height={160} className="relative brightness-0 invert" />
         </div>
       </div>
 

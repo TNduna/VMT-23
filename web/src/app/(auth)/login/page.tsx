@@ -27,7 +27,7 @@ export default function LoginPage() {
   const [readToEnd, setReadToEnd] = useState(false);
   const termsBodyRef = useRef<HTMLDivElement>(null);
 
-  // 滚动到条款底部（含无需滚动即可完整展示的情况）方可点击「同意」。
+  // The user must scroll to the bottom of the terms (including when content fits without scrolling) before clicking "Agree".
   function handleTermsScroll() {
     const el = termsBodyRef.current;
     if (!el) return;
@@ -36,18 +36,18 @@ export default function LoginPage() {
 
   useEffect(() => {
     if (!termsOpen) return;
-    // 打开时重置，并处理内容本就不足一屏、无法触发滚动的场景。
+    // Reset when opened, and handle the case where content fits on one screen without scrolling.
     setReadToEnd(false);
     const el = termsBodyRef.current;
     if (el && el.scrollHeight <= el.clientHeight + 8) setReadToEnd(true);
   }, [termsOpen]);
 
   useEffect(() => {
-    // 已登录直接进主界面（静态导出下无 middleware 代劳这层跳转）。
+    // Redirect straight to the main view if already logged in (no middleware handles this redirect in static export).
     const token = auth.getToken();
     if (token) {
-      // localStorage 可能仍有凭据但 cookie 已丢失。先同步，再发起全新请求，
-      // 避免服务端守卫或路由缓存把跳转送回仍处于 checking 状态的登录页。
+      // localStorage may still hold credentials while the cookie was lost. Sync first, then trigger a fresh navigation
+      // so server guards or route caches don't bounce the redirect back to the login page while still checking.
       auth.setToken(token);
       window.location.replace("/function/tasks");
       return;
@@ -70,7 +70,7 @@ export default function LoginPage() {
     setLoading(true);
     setError("");
     try {
-      const { token } = await api.login("CAUTIOUSMEMORY", password);
+      const { token } = await api.login("VMT-23", password);
       auth.setToken(token);
       window.location.replace("/function/tasks");
     } catch {
@@ -97,7 +97,7 @@ export default function LoginPage() {
           <div className="absolute size-60 rounded-full border border-primary-foreground/15" />
           <div className="absolute size-40 rounded-full border border-primary-foreground/20" />
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/logo.png" alt="CAUTIOUSMEMORY" width={160} height={160} className="relative brightness-0 invert" />
+          <img src="/logo.png" alt="VMT-23" width={160} height={160} className="relative brightness-0 invert" />
         </div>
       </div>
 
@@ -111,7 +111,7 @@ export default function LoginPage() {
           <form onSubmit={handleSubmit} className="flex flex-col gap-4">
             <div className="space-y-1.5">
               <Label htmlFor="username">{t("auth.login.username")}</Label>
-              <Input id="username" value="CAUTIOUSMEMORY" readOnly className="bg-muted text-muted-foreground" />
+              <Input id="username" value="VMT-23" readOnly className="bg-muted text-muted-foreground" />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="password">{t("auth.login.password")}</Label>

@@ -136,7 +136,7 @@ function databaseEngine(node: CoverageGraphNode): DatabaseEngine | null {
   if (/sql\s*server|mssql|microsoft sql/.test(raw)) return "sqlserver";
   if (/postgres|postgresql/.test(raw)) return "postgres";
   if (/redis/.test(raw)) return "redis";
-  if (/database|数据库|dbms|oracle|mongodb|mongo|clickhouse/.test(raw)) return "database";
+  if (/database|\u6570\u636e\u5e93|dbms|oracle|mongodb|mongo|clickhouse/.test(raw)) return "database";
   return null;
 }
 
