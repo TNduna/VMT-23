@@ -49,7 +49,7 @@ Find the chain `isLogin = f(getUser())` → `getUser = decode(storage.read(KEY))
 ```bash
 grep -rhoaE '.{0,60}(interceptors\.response|axios|request\.use).{0,120}' js | head
 grep -rhoaE '.{0,40}(response_code|errcode|errno|\bcode\b|\bret\b|\bstatus\b)\s*[=!]==?\s*[\-0-9]{1,4}.{0,60}' js | head -20
-grep -rhoaE '.{0,40}(未登录|请重新登录|登录已过期|unauthorized|登录失效|授权|token.{0,10}invalid).{0,40}' js | head
+grep -rhoaE '.{0,40}(not login|please login|session expired|unauthorized|login expired|auth|token.{0,10}invalid).{0,40}' js | head
 grep -rhoaE '.{0,30}(location\.href|router\.(push|replace)|navigate)\([^)]*login[^)]*\)' js | head
 ```
 
@@ -211,7 +211,7 @@ const CONFIG = {
   neutralizeVueRouter: true,
   observe: { storageReads: false, cookieReads: false, xhrHeaders: true },
   neutralize: { fields: ['response_code', 'code'], success: 0 },
-  stubs: [ /* 同 config.json stubs */ ],
+  stubs: [ /* same as config.json stubs */ ],
   apiPattern: /\/(api|apis|v\d+|dev|internal|graphql)\//i,
 };
 ```
@@ -327,7 +327,7 @@ Record: **permission API path**, **response field names**, **consumer chunk file
 
 ```bash
 python3 scripts/extract_route_map.py recon/js recon/
-# 产出 recon/route_map.json
+# outputs recon/route_map.json
 ```
 
 If `[!] no routeMap pattern found`: loosen the regex in `extract_route_map.py`, or grep manually:
@@ -357,9 +357,9 @@ Script logic:
 ### I4. Verify stub consistency
 
 ```bash
-# permissions 数量应 ≈ userRouteAuth 条目数
+# permission count should roughly match userRouteAuth entries
 wc -l recon/perm_codes_all.txt
-# routes 应覆盖 route_map 全部 link
+# routes should cover every link in route_map
 python3 -c "import json; m=json.load(open('recon/route_map.json')); r=set(json.load(open('recon/config.json'))['routes']); print('missing', [v['link'] for v in m.values() if v['link'] not in r])"
 ```
 
@@ -367,7 +367,7 @@ python3 -c "import json; m=json.load(open('recon/route_map.json')); r=set(json.l
 
 ```bash
 node recon/runtime_harvest.js recon/config.json
-# 对比 forge 前后 runtime_api.json 条数；检查 /attack、/asset 等是否出现模块 API
+# compare runtime_api.json entry counts before/after forge; check whether /attack, /asset, etc. surface module APIs
 ```
 
 | Before forge | After forge (success) |
@@ -392,7 +392,7 @@ node recon/runtime_harvest.js recon/config.json
 ### J1. Anchor window expansion — find the packing object from the path
 
 ```bash
-# 以 Phase 1 已知 path 为锚
+# anchor on known paths from Phase 1
 grep -n '"/api/user/list"' js/*.js
 grep -rhoaE '.{0,120}("/api[^"]+").{0,200}' js | head
 grep -rhoaE '(params|data|body|payload)\s*:\s*\{' js | head
@@ -402,7 +402,7 @@ grep -rhoaE '(get|post|put|delete|patch)\([^,]+,\s*\{' js | head
 ### J2. Wrapper layers and transport shapes
 
 ```bash
-# axios / 统一 request
+# axios / unified request wrapper
 grep -rhoaE '(axios|request)\.(get|post|put|delete|patch)\(' js | head
 grep -rhoaE 'interceptors\.(request|response)' js | head
 
@@ -413,7 +413,7 @@ grep -rhoaE '\$[a-zA-Z_]+\s*:\s*(Int|String|Boolean|\[)' js | head
 # FormData / multipart
 grep -rhoaE 'FormData|\.append\(' js | head
 
-# 路径参数
+# Path parameters
 grep -rhoaE 'path:\s*"/[^"]*:[^"]+"' js | head
 grep -rhoaE 'useParams|route\.params|\$route\.params' js | head
 ```

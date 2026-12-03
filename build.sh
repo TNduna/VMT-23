@@ -1,23 +1,23 @@
 #!/usr/bin/env bash
-# cautiousmemory cross-platform release builder.
+# vmt23 cross-platform release builder.
 #
 # The default mode builds one target and embeds the already-exported frontend.
 # `./build.sh --release` builds and packages all supported desktop/server targets.
 #
 # Environment variables:
-#   CAUTIOUSMEMORY_TARGET_OS=linux             One target OS in single-target mode.
-#   CAUTIOUSMEMORY_TARGET_ARCH=amd64           One target arch in single-target mode.
-#   CAUTIOUSMEMORY_TARGETS=linux/amd64,...     Comma-separated targets for multi-target mode.
-#   CAUTIOUSMEMORY_BUILD_VERSION=v0.3.3        Version embedded in the binary and archive name.
-#   CAUTIOUSMEMORY_OUTPUT=/path/to/cautiousmemory       Explicit binary path in single-target mode.
-#   CAUTIOUSMEMORY_OUTPUT_DIR=dist             Directory for default binary paths.
-#   CAUTIOUSMEMORY_PACKAGE=1                   Create a zip archive for each target.
-#   CAUTIOUSMEMORY_PACKAGE_DIR=dist            Directory for release archives.
-#   CAUTIOUSMEMORY_COMPRESS=off                UPX mode: off, auto, or required.
-#   CAUTIOUSMEMORY_UPX_ARGS="--best --lzma"    Arguments passed to UPX.
-#   CAUTIOUSMEMORY_SKIP_FRONTEND=1             Reuse server/webui/dist (for CI artifact builds).
-#   CAUTIOUSMEMORY_SKIP_NPM_CI=1               Skip npm ci while rebuilding the frontend.
-#   CAUTIOUSMEMORY_GOSUMDB=sum.golang.org      Go checksum database.
+#   VMT23_TARGET_OS=linux             One target OS in single-target mode.
+#   VMT23_TARGET_ARCH=amd64           One target arch in single-target mode.
+#   VMT23_TARGETS=linux/amd64,...     Comma-separated targets for multi-target mode.
+#   VMT23_BUILD_VERSION=v0.3.3        Version embedded in the binary and archive name.
+#   VMT23_OUTPUT=/path/to/vmt23       Explicit binary path in single-target mode.
+#   VMT23_OUTPUT_DIR=dist             Directory for default binary paths.
+#   VMT23_PACKAGE=1                   Create a zip archive for each target.
+#   VMT23_PACKAGE_DIR=dist            Directory for release archives.
+#   VMT23_COMPRESS=off                UPX mode: off, auto, or required.
+#   VMT23_UPX_ARGS="--best --lzma"    Arguments passed to UPX.
+#   VMT23_SKIP_FRONTEND=1             Reuse server/webui/dist (for CI artifact builds).
+#   VMT23_SKIP_NPM_CI=1               Skip npm ci while rebuilding the frontend.
+#   VMT23_GOSUMDB=sum.golang.org      Go checksum database.
 set -euo pipefail
 
 cd "$(cd "$(dirname "$0")" && pwd)"
@@ -41,21 +41,21 @@ Options:
   --no-compress          Skip UPX; only strip with the Go linker and compress the ZIP archive
   --help                 Show this help
 
-Override the multi-target list with CAUTIOUSMEMORY_TARGETS, for example:
-  CAUTIOUSMEMORY_TARGETS=linux/amd64,windows/amd64 ./build.sh --release
+Override the multi-target list with VMT23_TARGETS, for example:
+  VMT23_TARGETS=linux/amd64,windows/amd64 ./build.sh --release
 EOF
 }
 
 RELEASE_TARGETS_DEFAULT="linux/amd64,linux/arm64,darwin/amd64,darwin/arm64,windows/amd64"
-CAUTIOUSMEMORY_RELEASE="${CAUTIOUSMEMORY_RELEASE:-0}"
-CAUTIOUSMEMORY_COMPRESS="${CAUTIOUSMEMORY_COMPRESS:-off}"
-CAUTIOUSMEMORY_PACKAGE="${CAUTIOUSMEMORY_PACKAGE:-0}"
+VMT23_RELEASE="${VMT23_RELEASE:-0}"
+VMT23_COMPRESS="${VMT23_COMPRESS:-off}"
+VMT23_PACKAGE="${VMT23_PACKAGE:-0}"
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --release)
-      CAUTIOUSMEMORY_RELEASE=1
-      CAUTIOUSMEMORY_PACKAGE=1
+      VMT23_RELEASE=1
+      VMT23_PACKAGE=1
       shift
       ;;
     --target)
@@ -63,20 +63,20 @@ while [ "$#" -gt 0 ]; do
       target_arg="$2"
       case "$target_arg" in
         */*)
-          CAUTIOUSMEMORY_TARGET_OS="${target_arg%%/*}"
-          CAUTIOUSMEMORY_TARGET_ARCH="${target_arg##*/}"
-          CAUTIOUSMEMORY_TARGETS="$target_arg"
+          VMT23_TARGET_OS="${target_arg%%/*}"
+          VMT23_TARGET_ARCH="${target_arg##*/}"
+          VMT23_TARGETS="$target_arg"
           ;;
         *) die "Target must be OS/ARCH, e.g. linux/amd64" ;;
       esac
       shift 2
       ;;
     --no-compress)
-      CAUTIOUSMEMORY_COMPRESS=0
+      VMT23_COMPRESS=0
       shift
       ;;
     --upx)
-      CAUTIOUSMEMORY_COMPRESS=required
+      VMT23_COMPRESS=required
       shift
       ;;
     --help|-h)
@@ -89,35 +89,35 @@ done
 
 command -v go >/dev/null 2>&1 || die "Go not found (this project requires Go 1.26 or later)"
 
-CAUTIOUSMEMORY_GOSUMDB="${CAUTIOUSMEMORY_GOSUMDB:-sum.golang.org}"
-if [ -z "${CAUTIOUSMEMORY_BUILD_VERSION:-}" ]; then
+VMT23_GOSUMDB="${VMT23_GOSUMDB:-sum.golang.org}"
+if [ -z "${VMT23_BUILD_VERSION:-}" ]; then
   if command -v git >/dev/null 2>&1 && git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-    CAUTIOUSMEMORY_BUILD_VERSION="$(git describe --tags --always --dirty)"
+    VMT23_BUILD_VERSION="$(git describe --tags --always --dirty)"
   else
-    CAUTIOUSMEMORY_BUILD_VERSION="dev"
+    VMT23_BUILD_VERSION="dev"
   fi
 fi
 # Release tags are commonly passed as v0.3.3; keep the binary version consistent.
-CAUTIOUSMEMORY_BUILD_VERSION="${CAUTIOUSMEMORY_BUILD_VERSION#v}"
-CAUTIOUSMEMORY_OUTPUT_DIR="${CAUTIOUSMEMORY_OUTPUT_DIR:-dist}"
-CAUTIOUSMEMORY_PACKAGE_DIR="${CAUTIOUSMEMORY_PACKAGE_DIR:-$CAUTIOUSMEMORY_OUTPUT_DIR}"
-CAUTIOUSMEMORY_UPX_ARGS="${CAUTIOUSMEMORY_UPX_ARGS:---best --lzma}"
+VMT23_BUILD_VERSION="${VMT23_BUILD_VERSION#v}"
+VMT23_OUTPUT_DIR="${VMT23_OUTPUT_DIR:-dist}"
+VMT23_PACKAGE_DIR="${VMT23_PACKAGE_DIR:-$VMT23_OUTPUT_DIR}"
+VMT23_UPX_ARGS="${VMT23_UPX_ARGS:---best --lzma}"
 
-if [ "${CAUTIOUSMEMORY_RELEASE}" = "1" ]; then
-  CAUTIOUSMEMORY_TARGETS="${CAUTIOUSMEMORY_TARGETS:-$RELEASE_TARGETS_DEFAULT}"
+if [ "${VMT23_RELEASE}" = "1" ]; then
+  VMT23_TARGETS="${VMT23_TARGETS:-$RELEASE_TARGETS_DEFAULT}"
 else
-  CAUTIOUSMEMORY_TARGET_OS="${CAUTIOUSMEMORY_TARGET_OS:-$(GOSUMDB="$CAUTIOUSMEMORY_GOSUMDB" go env GOOS)}"
-  CAUTIOUSMEMORY_TARGET_ARCH="${CAUTIOUSMEMORY_TARGET_ARCH:-$(GOSUMDB="$CAUTIOUSMEMORY_GOSUMDB" go env GOARCH)}"
-  CAUTIOUSMEMORY_TARGETS="${CAUTIOUSMEMORY_TARGETS:-${CAUTIOUSMEMORY_TARGET_OS}/${CAUTIOUSMEMORY_TARGET_ARCH}}"
+  VMT23_TARGET_OS="${VMT23_TARGET_OS:-$(GOSUMDB="$VMT23_GOSUMDB" go env GOOS)}"
+  VMT23_TARGET_ARCH="${VMT23_TARGET_ARCH:-$(GOSUMDB="$VMT23_GOSUMDB" go env GOARCH)}"
+  VMT23_TARGETS="${VMT23_TARGETS:-${VMT23_TARGET_OS}/${VMT23_TARGET_ARCH}}"
 fi
 
-if [ "${CAUTIOUSMEMORY_SKIP_FRONTEND:-0}" = "1" ]; then
-  [ -d server/webui/dist ] || die "CAUTIOUSMEMORY_SKIP_FRONTEND=1 but server/webui/dist does not exist"
+if [ "${VMT23_SKIP_FRONTEND:-0}" = "1" ]; then
+  [ -d server/webui/dist ] || die "VMT23_SKIP_FRONTEND=1 but server/webui/dist does not exist"
 else
   command -v npm >/dev/null 2>&1 || die "npm not found (Node.js/npm is required to build the static frontend)"
   command -v rsync >/dev/null 2>&1 || die "rsync not found"
   info "Building static frontend assets"
-  if [ "${CAUTIOUSMEMORY_SKIP_NPM_CI:-0}" != "1" ]; then
+  if [ "${VMT23_SKIP_NPM_CI:-0}" != "1" ]; then
     (cd web && npm ci)
   fi
   (cd web && npm run build:static)
@@ -129,29 +129,29 @@ fi
 compress_binary() {
   binary="$1"
   goos="$2"
-  case "$CAUTIOUSMEMORY_COMPRESS" in
+  case "$VMT23_COMPRESS" in
     0|off|false|none)
       info "Skipping UPX: $binary"
       return 0
       ;;
     auto|required|true|1) ;;
-    *) die "CAUTIOUSMEMORY_COMPRESS must be off, auto, or required" ;;
+    *) die "VMT23_COMPRESS must be off, auto, or required" ;;
   esac
 
   if ! command -v upx >/dev/null 2>&1; then
-    if [ "$CAUTIOUSMEMORY_COMPRESS" = "required" ]; then
-      die "CAUTIOUSMEMORY_COMPRESS=required but UPX was not found"
+    if [ "$VMT23_COMPRESS" = "required" ]; then
+      die "VMT23_COMPRESS=required but UPX was not found"
     fi
     warn "UPX not found; keeping the linker-compressed binary: $binary"
     return 0
   fi
 
   before=$(wc -c < "$binary" | tr -d ' ')
-  upx_args="$CAUTIOUSMEMORY_UPX_ARGS"
+  upx_args="$VMT23_UPX_ARGS"
   [ "$goos" = "darwin" ] && upx_args="$upx_args --force-macos"
   # shellcheck disable=SC2086
   if ! upx $upx_args -- "$binary"; then
-    if [ "$CAUTIOUSMEMORY_COMPRESS" = "required" ]; then
+    if [ "$VMT23_COMPRESS" = "required" ]; then
       die "UPX compression failed: $binary"
     fi
     warn "UPX does not support this target format; keeping the uncompressed binary: $binary"
@@ -165,16 +165,16 @@ package_binary() {
   binary="$1"
   goos="$2"
   goarch="$3"
-  package_name="cautiousmemory-${CAUTIOUSMEMORY_BUILD_VERSION}-${goos}-${goarch}"
-  package_root="${CAUTIOUSMEMORY_PACKAGE_DIR}/${package_name}"
-  archive="${CAUTIOUSMEMORY_PACKAGE_DIR}/${package_name}.zip"
+  package_name="vmt-23-${VMT23_BUILD_VERSION}-${goos}-${goarch}"
+  package_root="${VMT23_PACKAGE_DIR}/${package_name}"
+  archive="${VMT23_PACKAGE_DIR}/${package_name}.zip"
 
   command -v zip >/dev/null 2>&1 || die "zip is required for packaging"
   rm -rf "$package_root" "$archive"
   mkdir -p "$package_root"
   cp "$binary" "$package_root/"
   # The supervisor startup script is the official entry point: one-click updates on the page rely on it to relaunch the process after it exits,
-  # because running cautiousmemory directly means it will not restart after an update. Include only the script for the target operating system.
+  # because running vmt23 directly means it will not restart after an update. Include only the script for the target operating system.
   if [ "$goos" = "windows" ]; then
     cp start.bat "$package_root/"
   else
@@ -184,7 +184,7 @@ package_binary() {
   cp -R skills "$package_root/"
   cp config.example.json "$package_root/"
   if [ -f README.md ]; then cp README.md "$package_root/"; fi
-  (cd "$CAUTIOUSMEMORY_PACKAGE_DIR" && zip -q -r -9 "$(basename "$archive")" "$(basename "$package_root")")
+  (cd "$VMT23_PACKAGE_DIR" && zip -q -r -9 "$(basename "$archive")" "$(basename "$package_root")")
   rm -rf "$package_root"
   ok "Release archive: $archive"
 }
@@ -202,40 +202,40 @@ build_target() {
     *) die "Unsupported operating system: $goos (supported: linux, darwin, windows)" ;;
   esac
 
-  binary_name="cautiousmemory"
-  [ "$goos" = "windows" ] && binary_name="cautiousmemory.exe"
-  if [ -n "${CAUTIOUSMEMORY_OUTPUT:-}" ] && [ "$CAUTIOUSMEMORY_RELEASE" != "1" ]; then
-    output="$CAUTIOUSMEMORY_OUTPUT"
+  binary_name="vmt-23"
+  [ "$goos" = "windows" ] && binary_name="vmt-23.exe"
+  if [ -n "${VMT23_OUTPUT:-}" ] && [ "$VMT23_RELEASE" != "1" ]; then
+    output="$VMT23_OUTPUT"
   else
-    output="${CAUTIOUSMEMORY_OUTPUT_DIR}/cautiousmemory-${goos}-${goarch}/${binary_name}"
+    output="${VMT23_OUTPUT_DIR}/vmt-23-${goos}-${goarch}/${binary_name}"
   fi
   mkdir -p "$(dirname "$output")"
 
-  info "Building ${goos}/${goarch}, version ${CAUTIOUSMEMORY_BUILD_VERSION}"
-  GOSUMDB="$CAUTIOUSMEMORY_GOSUMDB" \
+  info "Building ${goos}/${goarch}, version ${VMT23_BUILD_VERSION}"
+  GOSUMDB="$VMT23_GOSUMDB" \
   CGO_ENABLED=0 \
   GOOS="$goos" \
   GOARCH="$goarch" \
   go build \
     -tags embedui \
     -trimpath \
-    -ldflags "-s -w -buildid= -X main.version=${CAUTIOUSMEMORY_BUILD_VERSION}" \
+    -ldflags "-s -w -buildid= -X main.version=${VMT23_BUILD_VERSION}" \
     -o "$output" \
-    ./cmd/cautiousmemory
+    ./cmd/artex
 
   compress_binary "$output" "$goos"
   if command -v file >/dev/null 2>&1; then file "$output"; fi
-  if [ "$CAUTIOUSMEMORY_PACKAGE" = "1" ]; then package_binary "$output" "$goos" "$goarch"; fi
+  if [ "$VMT23_PACKAGE" = "1" ]; then package_binary "$output" "$goos" "$goarch"; fi
   ok "Build complete: $output"
 }
 
 write_checksums() {
-  [ "$CAUTIOUSMEMORY_PACKAGE" = "1" ] || return 0
-  checksum_file="$CAUTIOUSMEMORY_PACKAGE_DIR/SHA256SUMS"
+  [ "$VMT23_PACKAGE" = "1" ] || return 0
+  checksum_file="$VMT23_PACKAGE_DIR/SHA256SUMS"
   if command -v sha256sum >/dev/null 2>&1; then
-    (cd "$CAUTIOUSMEMORY_PACKAGE_DIR" && for archive in *.zip; do sha256sum "$archive"; done > "$(basename "$checksum_file")")
+    (cd "$VMT23_PACKAGE_DIR" && for archive in *.zip; do sha256sum "$archive"; done > "$(basename "$checksum_file")")
   elif command -v shasum >/dev/null 2>&1; then
-    (cd "$CAUTIOUSMEMORY_PACKAGE_DIR" && for archive in *.zip; do shasum -a 256 "$archive"; done > "$(basename "$checksum_file")")
+    (cd "$VMT23_PACKAGE_DIR" && for archive in *.zip; do shasum -a 256 "$archive"; done > "$(basename "$checksum_file")")
   else
     warn "Neither sha256sum nor shasum found; skipping SHA256SUMS"
     return 0
@@ -243,22 +243,22 @@ write_checksums() {
   ok "Checksum file: $checksum_file"
 }
 
-mkdir -p "$CAUTIOUSMEMORY_OUTPUT_DIR"
-if [ "$CAUTIOUSMEMORY_PACKAGE" = "1" ]; then mkdir -p "$CAUTIOUSMEMORY_PACKAGE_DIR"; fi
+mkdir -p "$VMT23_OUTPUT_DIR"
+if [ "$VMT23_PACKAGE" = "1" ]; then mkdir -p "$VMT23_PACKAGE_DIR"; fi
 
 old_ifs="$IFS"
 IFS=','
-read -r -a targets <<< "$CAUTIOUSMEMORY_TARGETS"
+read -r -a targets <<< "$VMT23_TARGETS"
 IFS="$old_ifs"
-[ "${#targets[@]}" -gt 0 ] || die "CAUTIOUSMEMORY_TARGETS must not be empty"
+[ "${#targets[@]}" -gt 0 ] || die "VMT23_TARGETS must not be empty"
 for target in "${targets[@]}"; do
   target="${target//[[:space:]]/}"
   [ -n "$target" ] || continue
   build_target "$target"
 done
 
-if [ "$CAUTIOUSMEMORY_PACKAGE" = "1" ]; then
+if [ "$VMT23_PACKAGE" = "1" ]; then
   write_checksums
-  info "Release packages created in: $CAUTIOUSMEMORY_PACKAGE_DIR"
+  info "Release packages created in: $VMT23_PACKAGE_DIR"
 fi
 

@@ -28,9 +28,9 @@ Cursor → Settings → MCP → add server:
 {
   "mcpServers": {
     "scopesentry": {
-      "url": "http://<你的主机>:8082/mcp",
+      "url": "http://<your-host>:8082/mcp",
       "headers": {
-        "X-API-Key": "ssk_你的密钥"
+        "X-API-Key": "ssk_<your-key>"
       }
     }
   }
@@ -89,7 +89,7 @@ When the user or context **already has a project condition**, prefer adding `fil
   "pageSize": 20,
   "search": "domain=^example.com",
   "filter": {
-    "project": ["<项目ObjectID>"]
+    "project": ["<project-ObjectID>"]
   }
 }
 ```
@@ -116,12 +116,12 @@ When the user or context **already has a project condition**, prefer adding `fil
 
 ```json
 {
-  "name": "example-子域名收集",
+  "name": "example-subdomain-enum",
   "node": ["node-1"],
-  "template": "<模板ObjectID>",
+  "template": "<template-ObjectID>",
   "targetSource": "general",
   "target": "example.com\nfoo.com",
-  "project": ["<项目ObjectID>"]
+  "project": ["<project-ObjectID>"]
 }
 ```
 
@@ -129,12 +129,12 @@ When the user or context **already has a project condition**, prefer adding `fil
 
 ```json
 {
-  "name": "example-端口与漏洞",
+  "name": "example-ports-and-vulns",
   "node": ["node-1"],
-  "template": "<后续模块模板ObjectID>",
+  "template": "<followup-template-ObjectID>",
   "targetSource": "subdomain",
-  "search": "task==\"example-子域名收集\"",
-  "project": ["<项目ObjectID>"]
+  "search": "task==\"example-subdomain-enum\"",
+  "project": ["<project-ObjectID>"]
 }
 ```
 
@@ -163,10 +163,10 @@ You can also filter by task name on the "subdomains" asset page in the web UI, t
 
 ```mermaid
 flowchart LR
-  A[根域名列表] --> B[阶段1: general + SubdomainScan]
-  B --> C[子域名入库]
-  C --> D[阶段2: subdomain + task==阶段1任务名]
-  D --> E[端口/资产/漏洞等模块]
+  A[Root Domain List] --> B[Phase 1: general + SubdomainScan]
+  B --> C[Subdomains Stored]
+  C --> D[Phase 2: subdomain + task==Phase1TaskName]
+  D --> E[Port / Asset / Vuln Modules]
 ```
 
 ### 3.4 Create a scan template
@@ -184,14 +184,14 @@ flowchart LR
 ```json
 {
   "asset_type": "subdomain",
-  "search": "task==\"某任务名\"",
-  "filter": {"project": ["<项目ObjectID>"]}
+  "search": "task==\"some-task-name\"",
+  "filter": {"project": ["<project-ObjectID>"]}
 }
 ```
 
-**Performance tip (common to `list_assets` / `count_assets`):** when there is a project condition, prefer `filter.project` to narrow the scope; in `search`, use `==` exact match or `^` prefix match as much as possible for indexed fields (see [4.3](#43-search-搜索表达式)), and avoid large-scale `=` fuzzy queries that slow the response. Without a project context, do not force a project filter.
+**Performance tip (common to `list_assets` / `count_assets`):** when there is a project condition, prefer `filter.project` to narrow the scope; in `search`, use `==` exact match or `^` prefix match as much as possible for indexed fields (see [4.3](#43-search-expression)), and avoid large-scale `=` fuzzy queries that slow the response. Without a project context, do not force a project filter.
 
-For the types that support `filter.project`, see the table in [4.4](#44-filter-精确过滤).
+For the types that support `filter.project`, see the table in [4.4](#44-exact-filter).
 
 ### 4.1 Asset type `asset_type`
 
@@ -309,7 +309,7 @@ JSON object: multiple values for the same key are **OR**; different keys are **A
 **filter example:**
 
 ```json
-{"project": ["<项目ObjectID>"], "port": ["443"]}
+{"project": ["<project-ObjectID>"], "port": ["443"]}
 ```
 
 **Combined query example:**
@@ -318,7 +318,7 @@ JSON object: multiple values for the same key are **OR**; different keys are **A
 {
   "asset_type": "asset",
   "search": "domain=^baidu && port==443",
-  "filter": {"project": ["<项目ObjectID>"]},
+  "filter": {"project": ["<project-ObjectID>"]},
   "pageIndex": 1,
   "pageSize": 10
 }

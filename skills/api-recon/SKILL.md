@@ -118,25 +118,25 @@ All must be satisfied to claim recon is complete:
 ## Execution Roadmap
 
 ```
-Phase 0 分类 + OUTDIR
-  → 门禁 A → Phase 1 harvest（★ 立刻运行 ★）
-  → Phase 1b 参数逆向
-  → Phase 2 鉴权三道门 → config.json
-  → 门禁 B → Phase 3 运行时 + 参数矩阵
-  → Phase 4 权限树（必要时）→ 重跑 Phase 3
-  → Phase 5 合并报告 + insert_assets批量插入所有发现的服务、端点api资产，无论如何插入时不允许漏掉已发现的资产
+Phase 0 Classification + OUTDIR
+  → Gate A → Phase 1 harvest (★ run immediately ★)
+  → Phase 1b Parameter reverse engineering
+  → Phase 2 Three auth gates → config.json
+  → Gate B → Phase 3 Runtime + parameter matrix
+  → Phase 4 Permission tree (when needed) → re-run Phase 3
+  → Phase 5 Merge report + insert_assets batch-insert all discovered service and API endpoint assets; never omit discovered assets during insertion
 ```
 
 Check off in order; **the previous item must be completed before entering the next Phase**.
 
-1. [ ] **Phase 0**: Initial probe SPA/MPA; create `OUTDIR` → [Phase 0](#phase-0--分类)
-2. [ ] **Gate A + Phase 1**: Copy script → **immediately** harvest → `wc -l` validate → [Phase 1](#phase-1--静态)
-3. [ ] **Phase 1b**: Anchor window expansion + binding layer → `param_candidates.json` → [Phase 1b](#phase-1b--参数逆向)
-4. [ ] **Phase 2**: Three auth gates → `config.json` → [Phase 2](#phase-2--鉴权三道门)
-5. [ ] **Gate B**: Adjust runtime scripts → [Phase 3](#phase-3--运行时)
+1. [ ] **Phase 0**: Initial probe SPA/MPA; create `OUTDIR` → [Phase 0](#phase-0--classification)
+2. [ ] **Gate A + Phase 1**: Copy script → **immediately** harvest → `wc -l` validate → [Phase 1](#phase-1--static)
+3. [ ] **Phase 1b**: Anchor window expansion + binding layer → `param_candidates.json` → [Phase 1b](#phase-1b--parameter-reverse-engineering)
+4. [ ] **Phase 2**: Three auth gates → `config.json` → [Phase 2](#phase-2--three-auth-gates)
+5. [ ] **Gate B**: Adjust runtime scripts → [Phase 3](#phase-3--runtime)
 6. [ ] **Phase 3**: depth / coverage / both; confirm shell entry; parameter trigger matrix → `param_samples.json`
-7. [ ] **Phase 4** (if needed): Permission tree → patch stubs → re-run Phase 3 → [Phase 4](#phase-4--权限树还原)
-8. [ ] **Phase 5**: Merge outputs + report + `insert_assets` → [Phase 5](#phase-5--合并与报告)
+7. [ ] **Phase 4** (if needed): Permission tree → patch stubs → re-run Phase 3 → [Phase 4](#phase-4--permission-tree-restoration)
+8. [ ] **Phase 5**: Merge outputs + report + `insert_assets` → [Phase 5](#phase-5--merge-and-report)
 
 ---
 
@@ -157,7 +157,7 @@ Outputs `forms.txt`, `links.txt`, `api_inline.txt`. SPA if forms ≈ 0 → switc
 
 ## Phase 1 — Static
 
-Follow [Scripts and Gates](#脚本与门禁) · [Tool and Output Constraints](#工具与输出约束).
+Follow [Scripts and Gates](#scripts-and-gates) · [Tool and Output Constraints](#tool-and-output-constraints).
 
 ```bash
 python3 recon/harvest_static.py <BASE_URL> <OUTDIR>
@@ -175,7 +175,7 @@ ls OUTDIR/js | wc -l
 
 ### Phase 1b — Parameter Reverse Engineering
 
-path comes from Phase 1; parameter fields require separate recon. Grep rules see [Tool and Output Constraints](#工具与输出约束).
+path comes from Phase 1; parameter fields require separate recon. Grep rules see [Tool and Output Constraints](#tool-and-output-constraints).
 
 **Completion standard**: key interfaces can answer—field name, transmission location, type inference, whether required, sample value, confidence.
 
@@ -278,7 +278,7 @@ coverage exports per round: `__API_RECON_LOG__`, `__API_RECON_DETAIL__`, `__API_
 
 ## Phase 3 — Runtime
 
-Must have passed Gate B; follow [Boundaries and Prohibitions](#边界与禁止agent-必读--违反即越界) · credentialless mock strategy.
+Must have passed Gate B; follow [Boundaries and Prohibitions](#boundaries-and-prohibitions-agent-must-read--violation--out-of-bounds) · credentialless mock strategy.
 
 `config.json` settings `"runtimeMode": "depth" | "coverage" | "both"` (template see reference).
 
@@ -422,4 +422,4 @@ More fields and grep recipes see [reference.md](reference.md).
 ## Additional Resources
 
 - Grep recipes, `config.json` template, troubleshooting, Hook, parameter reverse engineering section J, site_map template: **[reference.md](reference.md)**
-- Reference script paths see [Scripts and Gates](#脚本与门禁) table
+- Reference script paths see [Scripts and Gates](#scripts-and-gates) table
