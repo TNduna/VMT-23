@@ -2643,7 +2643,7 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
       let source = row.decision_source;
       if (!source) {
         if (row.rule_id) source = "rule";
-        else if (row.reason?.startsWith("[Model]") || row.reason?.startsWith("[\u6a21\u578b]")) source = "model";
+        else if (row.reason?.startsWith("[model]") || row.reason?.startsWith("[Model]") || row.reason?.startsWith("[\u6a21\u578b]")) source = "model";
         else source = "unknown";
       }
       const haystack = JSON.stringify({ ...row, audit: mockInterceptDetails[row.id] ?? null }).toLowerCase();

@@ -295,7 +295,7 @@ func TestAutomaticAllowRetainsActualReviewContext(t *testing.T) {
 		t.Fatal(err)
 	}
 	raw, _ := json.Marshal(input)
-	reason := "Actual operation: read test file; Consequence if allowed: returns file content; Matched rule: A5"
+	reason := "actual operation: read test file; consequence on success: returns file content; rule matched: A5"
 	a := auditFor(ctx, Decision{Action: "allow", Message: reason, ModelInput: raw, ModelInputDigest: digestInput(raw)}, args, "allowed")
 	var saved ReviewInput
 	if json.Unmarshal(a.ModelInput, &saved) != nil || saved.Background == nil || saved.Background.Text != "Please read the newly created file" || saved.Version != 5 || a.Correlation != "exact" || a.ToolUseID != "current" || a.InitialReason != reason {

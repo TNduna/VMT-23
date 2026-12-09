@@ -380,7 +380,7 @@ func TestDetachedIntentPinnedOwnerUsesPinnedResolver(t *testing.T) {
 		return nil, nil
 	})
 	err = e.runDetachedIntent(context.Background(), task, intentID, "request", "human", "agent")
-	if err == nil || !strings.Contains(err.Error(), "LLM profile #12 is missing or invalid") {
+	if err == nil || !strings.Contains(err.Error(), "Intent's LLM config #12 unavailable") {
 		t.Fatalf("runDetachedIntent err=%v", err)
 	}
 	if pinnedCalls.Load() != 1 || snapshotCalls.Load() != 0 {
